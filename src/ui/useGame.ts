@@ -9,7 +9,10 @@ import { RoundState, applyAction, giveReturn, giveTribute, playAction, startRoun
 import { Rules } from '../engine/rules';
 import { makeView } from '../engine/view';
 import { simpleBot } from '../ai/simpleBot';
-import { chooseReturn, chooseTribute } from '../ai/expert';
+import { chooseReturn, chooseTribute, scoreMove } from '../ai/expert';
+import { describeCombo } from '../ai/describe';
+import { BotAnswer } from '../ai/client';
+import { loadStats, recordHand, saveStats } from './stats';
 import { askBot } from '../ai/client';
 import { Settings } from './settings';
 
@@ -21,7 +24,25 @@ export interface GameState {
   /** Set when the hand is over: the result and the match after settling. */
   result: { result: HandResult; next: MatchState } | null;
   rules: Rules;
+  /** Identifies the match (for stats de-duplication). */
+  id?: string;
 }
+
+/** A coach-flagged move. */
+export interface Mistake {
+  hand: number;
+  /** Index into the round log just before my move. */
+  logIndex: number;
+  mine: string;
+  expert: string;
+  expertCombo: Combo | null;
+  reason: string;
+  /** Estimated cost: levels (Monte Carlo) or heuristic points. */
+  diff: number;
+  unit: 'levels' | 'points';
+}
+
+const comboKey = (c: Combo | null) => (c ? `${c.type}:${c.key}:${c.size}` : 'pass');
 
 const SAVE_KEY = 'guandan.game.v1';
 
@@ -48,9 +69,19 @@ function saveGame(g: GameState) {
   }
 }
 
-function freshGame(rules: Rules, rng: Rng): GameState {
+export function freshGame(rules: Rules, rng: Rng): GameState {
   const match = newMatch();
-  return { match, round: startRound(match, rules, rng), result: null, rules };
+  return { match, round: startRound(match, rules, rng), result: null, rules, id: String(Date.now()) };
+}
+
+const MISTAKE_KEY = 'guandan.mistakes.v1';
+function loadMistakes(g: GameState): Mistake[] {
+  try {
+    const m = JSON.parse(localStorage.getItem(MISTAKE_KEY) ?? 'null');
+    return m && m.id === g.id && m.hand === g.match.handNumber ? m.list : [];
+  } catch {
+    return [];
+  }
 }
 
 /** Who must act now (tribute/return/play)? Bots act before the human in tribute phases. */
@@ -68,16 +99,21 @@ export function actor(r: RoundState): number | null {
 }
 
 
-function finish(g: GameState): GameState {
+export function finish(g: GameState): GameState {
   if (g.round.phase !== 'over' || g.result) return g;
   const s = settleHand(g.match, g.round.finished, g.rules);
   return { ...g, result: { result: s.result, next: s.match } };
 }
 
-export function useGame(settings: Settings) {
+export function useGame(settings: Settings, paused = false) {
   const rngRef = useRef<Rng>(makeRng(Date.now() % 2 ** 31));
-  const [g, setG] = useState<GameState>(() => loadGame() ?? freshGame(settings.rules, rngRef.current));
+  const [g, setG] = useState<GameState>(() => {
+    const loaded = loadGame();
+    return loaded ? { ...loaded, id: loaded.id ?? String(Date.now()) } : freshGame(settings.rules, rngRef.current);
+  });
   useEffect(() => saveGame(g), [g]);
+  const gRef = useRef(g);
+  gRef.current = g;
   const [error, setError] = useState<string | null>(null);
   /** Pause bots briefly (e.g. while the first-lead flip is shown). */
   const [holdUntil, setHoldUntil] = useState(() => Date.now() + 2200);
@@ -89,7 +125,7 @@ export function useGame(settings: Settings) {
   useEffect(() => {
     const r = g.round;
     const who = actor(r);
-    if (who === null || who === HUMAN || g.result) return;
+    if (who === null || who === HUMAN || g.result || paused) return;
     const speed = { slow: 1.6, normal: 1, fast: 0.45 }[settings.botSpeed];
     const rng = rngRef.current;
     const diff = who === 2 ? settings.partnerDifficulty : settings.difficulty;
@@ -133,28 +169,133 @@ export function useGame(settings: Settings) {
       clearTimeout(t);
       if (inner) clearTimeout(inner);
     };
-  }, [g, holdUntil, settings.botSpeed, settings.difficulty, settings.partnerDifficulty]);
+  }, [g, holdUntil, paused, settings.botSpeed, settings.difficulty, settings.partnerDifficulty]);
 
   /** Pause bots for a moment (animations). */
   const hold = useCallback((ms: number) => setHoldUntil((h) => Math.max(h, Date.now() + ms)), []);
 
-  const guard = useCallback((fn: (prev: GameState) => GameState) => {
-    setG((prev) => {
-      try {
-        const next = fn(prev);
-        setError(null);
-        return finish(next);
-      } catch (e) {
-        setError((e as Error).message);
-        return prev;
-      }
-    });
+  // ---- Coach, expert suggestion, undo, stats ----
+  const practice = !settings.realMatch;
+  const [mistakes, setMistakes] = useState<Mistake[]>(() => loadMistakes(g));
+  const [coachCard, setCoachCard] = useState<Mistake | null>(null);
+  const undoStack = useRef<{ g: GameState; mistakes: number }[]>([]);
+  const [undoCount, setUndoCount] = useState(0);
+  const expertRef = useRef<{ round: RoundState; promise: Promise<BotAnswer> } | null>(null);
+  const settingsRef = useRef(settings);
+  settingsRef.current = settings;
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(MISTAKE_KEY, JSON.stringify({ id: g.id, hand: g.match.handNumber, list: mistakes }));
+    } catch {
+      /* ignore */
+    }
+  }, [mistakes, g.id, g.match.handNumber]);
+
+  // Start thinking about the expert's move as soon as it's my turn (used by coach + suggestion).
+  const humanTurn = g.round.phase === 'play' && g.round.turn === HUMAN && !g.result;
+  useEffect(() => {
+    if (!humanTurn || paused) return;
+    const view = makeView(g.round, g.match, g.rules, HUMAN);
+    expertRef.current = { round: g.round, promise: askBot(view, 'expert', Math.floor(rngRef.current() * 2 ** 31), 500) };
+  }, [humanTurn, paused, g.round, g.match, g.rules]);
+
+  const expertFor = useCallback((st: GameState) => {
+    if (expertRef.current?.round === st.round) return expertRef.current.promise;
+    const p = askBot(makeView(st.round, st.match, st.rules, HUMAN), 'expert', Math.floor(rngRef.current() * 2 ** 31), 500);
+    expertRef.current = { round: st.round, promise: p };
+    return p;
   }, []);
 
-  const play = useCallback((c: Combo) => guard((p) => ({ ...p, round: applyAction(p.round, HUMAN, playAction(c)) })), [guard]);
-  const pass = useCallback(() => guard((p) => ({ ...p, round: applyAction(p.round, HUMAN, { type: 'pass' }) })), [guard]);
-  const tribute = useCallback((id: number) => guard((p) => ({ ...p, round: giveTribute(p.round, HUMAN, id) })), [guard]);
-  const giveBack = useCallback((id: number) => guard((p) => ({ ...p, round: giveReturn(p.round, HUMAN, id) })), [guard]);
+  /** Compare my move with the expert's; record it if meaningfully worse. */
+  const review = useCallback(
+    (prev: GameState, mine: Combo | null) => {
+      if (settingsRef.current.realMatch) return;
+      const view = makeView(prev.round, prev.match, prev.rules, HUMAN);
+      expertFor(prev).then((ans) => {
+        if (comboKey(ans.combo) === comboKey(mine)) return;
+        const pick = ans.alternatives.find((a) => comboKey(a.combo) === comboKey(ans.combo));
+        const mineAlt = ans.alternatives.find((a) => comboKey(a.combo) === comboKey(mine));
+        let diff: number;
+        let unit: Mistake['unit'];
+        if (ans.searched && pick?.value !== undefined && mineAlt?.value !== undefined) {
+          diff = pick.value - mineAlt.value;
+          unit = 'levels';
+          if (diff < 0.35) return;
+        } else {
+          diff = (pick?.score ?? 0) - scoreMove(view, mine);
+          unit = 'points';
+          if (diff < 2.5) return;
+        }
+        const m: Mistake = {
+          hand: prev.match.handNumber,
+          logIndex: prev.round.log.length,
+          mine: describeCombo(mine),
+          expert: describeCombo(ans.combo),
+          expertCombo: ans.combo,
+          reason: ans.reason,
+          diff,
+          unit,
+        };
+        setMistakes((ms) => [...ms, m]);
+        if (settingsRef.current.coach) setCoachCard(m);
+      });
+    },
+    [expertFor],
+  );
+
+  // Stats: record each finished hand once.
+  useEffect(() => {
+    if (!g.result) return;
+    const key = `${g.id}-${g.result.result.handNumber}`;
+    saveStats(recordHand(loadStats(), key, g.result.result, g.round.log, mistakes.length));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [g.result]);
+
+  /** Apply a human action (validated by the engine). */
+  const act = useCallback(
+    (fn: (prev: GameState) => RoundState, combo?: Combo | null) => {
+      const prev = gRef.current;
+      let next: GameState;
+      try {
+        next = finish({ ...prev, round: fn(prev) });
+      } catch (e) {
+        setError((e as Error).message);
+        return;
+      }
+      setError(null);
+      undoStack.current.push({ g: prev, mistakes: mistakes.length });
+      setUndoCount(undoStack.current.length);
+      setCoachCard(null);
+      setG(next);
+      if (combo !== undefined) review(prev, combo);
+    },
+    [mistakes.length, review],
+  );
+
+  const play = useCallback((c: Combo) => act((p) => applyAction(p.round, HUMAN, playAction(c)), c), [act]);
+  const pass = useCallback(() => act((p) => applyAction(p.round, HUMAN, { type: 'pass' }), null), [act]);
+  const tribute = useCallback((id: number) => act((p) => giveTribute(p.round, HUMAN, id)), [act]);
+  const giveBack = useCallback((id: number) => act((p) => giveReturn(p.round, HUMAN, id)), [act]);
+
+  const undo = useCallback(() => {
+    const e = undoStack.current.pop();
+    setUndoCount(undoStack.current.length);
+    if (!e) return;
+    setG(e.g);
+    setMistakes((m) => m.slice(0, e.mistakes));
+    setCoachCard(null);
+    setHoldUntil(Date.now() + 800);
+  }, []);
+
+  const askExpert = useCallback(() => expertFor(gRef.current), [expertFor]);
+
+  const resetHandState = () => {
+    undoStack.current = [];
+    setUndoCount(0);
+    setMistakes([]);
+    setCoachCard(null);
+  };
 
   const nextHand = useCallback(() => {
     setG((prev) => {
@@ -162,16 +303,24 @@ export function useGame(settings: Settings) {
       const match = prev.result.next;
       const rules = rulesRef.current;
       if (match.winner !== null) return prev; // match over: start a new one from the menu
-      return { match, round: startRound(match, rules, rngRef.current), result: null, rules };
+      return { match, round: startRound(match, rules, rngRef.current), result: null, rules, id: prev.id };
     });
+    resetHandState();
     setHoldUntil(Date.now() + 1500);
   }, []);
 
   const newGame = useCallback(() => {
     setG(freshGame(rulesRef.current, rngRef.current));
+    resetHandState();
     setHoldUntil(Date.now() + 2200);
     setError(null);
   }, []);
 
-  return { g, error, setError, play, pass, tribute, giveBack, nextHand, newGame, hold };
+  return {
+    g, error, setError, play, pass, tribute, giveBack, nextHand, newGame, hold,
+    undo, canUndo: practice && undoCount > 0, askExpert, mistakes, coachCard, dismissCoach: () => setCoachCard(null),
+    spectator: false as boolean,
+  };
 }
+
+export type GameApi = ReturnType<typeof useGame>;

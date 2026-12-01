@@ -1,14 +1,16 @@
 import { useState } from 'react';
 import { Rules } from '../engine/rules';
 import { Settings } from './settings';
-import { useGame } from './useGame';
+import { GameApi } from './useGame';
+import { StatsPanel } from './StatsPanel';
+import { RulesPage } from './RulesPage';
 import { rankLabel } from '../engine/cards';
 import { teamOf } from '../engine/rules';
 import { PLAYERS } from './Avatar';
 
 const SHORT = ['You', 'Right', 'Partner', 'Left'];
 
-function History({ game, onBack }: { game: ReturnType<typeof useGame>; onBack: () => void }) {
+function History({ game, onBack }: { game: GameApi; onBack: () => void }) {
   const m = game.g.result?.next ?? game.g.match;
   const hist = [...m.history].reverse();
   return (
@@ -56,7 +58,7 @@ function History({ game, onBack }: { game: ReturnType<typeof useGame>; onBack: (
   );
 }
 
-type Tab = 'main' | 'settings' | 'history';
+type Tab = 'main' | 'settings' | 'history' | 'stats' | 'rules';
 
 function Toggle({ label, help, value, onChange }: { label: string; help?: string; value: boolean; onChange: (v: boolean) => void }) {
   return (
@@ -75,11 +77,13 @@ export function Menu({
   settings,
   setSettings,
   onClose,
+  onLearner,
 }: {
-  game: ReturnType<typeof useGame>;
+  game: GameApi;
   settings: Settings;
   setSettings: (s: Settings) => void;
   onClose: () => void;
+  onLearner?: () => void;
 }) {
   const [tab, setTab] = useState<Tab>('main');
   const [confirmNew, setConfirmNew] = useState(false);
@@ -104,11 +108,24 @@ export function Menu({
             <button className="menu-item" onClick={() => setTab('settings')}>
               Settings 设置
             </button>
-            <button className="menu-item" disabled>
-              Rules 规则 <small>(Milestone 5)</small>
+            {onLearner && (
+              <button
+                className="menu-item learner-item"
+                disabled={settings.realMatch}
+                onClick={() => {
+                  onLearner();
+                  onClose();
+                }}
+              >
+                {game.spectator ? 'Exit Learner Mode' : 'Learner Mode 学习模式'}
+                <small>{settings.realMatch ? ' (off in Real match mode)' : game.spectator ? ' (back to your match)' : ' — watch 4 expert bots explain every move'}</small>
+              </button>
+            )}
+            <button className="menu-item" onClick={() => setTab('rules')}>
+              Rules 规则
             </button>
-            <button className="menu-item" disabled>
-              Stats 统计 <small>(Milestone 5)</small>
+            <button className="menu-item" onClick={() => setTab('stats')}>
+              Stats 统计
             </button>
             <button className="menu-item" onClick={() => setTab('history')}>
               Hand History 牌局记录
@@ -119,6 +136,8 @@ export function Menu({
           </>
         )}
         {tab === 'history' && <History game={game} onBack={() => setTab('main')} />}
+        {tab === 'stats' && <StatsPanel onBack={() => setTab('main')} />}
+        {tab === 'rules' && <RulesPage onClose={() => setTab('main')} />}
         {tab === 'settings' && (
           <div className="settings">
             <div className="set-row">
@@ -161,6 +180,13 @@ export function Menu({
                 <option value={45}>45 s</option>
               </select>
             </div>
+            <Toggle
+              label="Real match mode 实战模式"
+              help="No hints, coach, undo or card tracker; realistic card counts. Like the real table."
+              value={settings.realMatch}
+              onChange={(v) => setSettings({ ...settings, realMatch: v })}
+            />
+            <Toggle label="Coach mode 教练" help="After your move, point out a clearly better expert move" value={settings.coach} onChange={(v) => setSettings({ ...settings, coach: v })} />
             <Toggle label="Show partner's hand after I go out" value={settings.showPartnerHand} onChange={(v) => setSettings({ ...settings, showPartnerHand: v })} />
             <Toggle label="Card tracker 记牌器" value={settings.trackerEnabled} onChange={(v) => setSettings({ ...settings, trackerEnabled: v })} />
             <div className="set-head">House rules (apply from the next hand)</div>

@@ -2,11 +2,11 @@ import { rankLabel } from '../engine/cards';
 import { partnerOf, teamOf } from '../engine/rules';
 import { Mascot, PLAYERS } from './Avatar';
 import { PLACES, T, TERMS } from './i18n';
-import { HUMAN, useGame } from './useGame';
+import { GameApi, HUMAN } from './useGame';
 
 const ROLES = ['Me', 'Right opp.', 'Partner', 'Left opp.'];
 
-export function EndScreen({ game }: { game: ReturnType<typeof useGame> }) {
+export function EndScreen({ game, onReview }: { game: GameApi; onReview?: () => void }) {
   const { g } = game;
   const { result, next } = g.result!;
   const won = result.winnerTeam === teamOf(HUMAN);
@@ -71,9 +71,11 @@ export function EndScreen({ game }: { game: ReturnType<typeof useGame> }) {
               <T inline {...TERMS.cont} />
             </button>
           )}
-          <button className="pill blue" disabled title="Coming in Milestone 5">
-            Review hand
-          </button>
+          {onReview && (
+            <button className="pill blue" onClick={onReview}>
+              Review hand 复盘
+            </button>
+          )}
         </div>
         <div className="levels-now">
           Levels now: Us {rankLabel(next.levels[0])} · Them {rankLabel(next.levels[1])}

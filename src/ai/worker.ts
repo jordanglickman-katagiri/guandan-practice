@@ -16,7 +16,7 @@ self.onmessage = (e: MessageEvent<BotRequest>) => {
   const t0 = performance.now();
   try {
     const d = decide(view, diff, makeRng(seed), budget);
-    postMessage({ id, combo: d.combo, reason: d.reason, searched: d.searched, ms: performance.now() - t0 });
+    postMessage({ id, ...d, ms: performance.now() - t0 });
   } catch (err) {
     postMessage({ id, error: String(err) });
   }

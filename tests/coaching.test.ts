@@ -1,0 +1,78 @@
+import { describe, expect, it } from 'vitest';
+import { analyze } from '../src/engine/combos';
+import { GameEvent } from '../src/engine/round';
+import { makeRng } from '../src/engine/cards';
+import { newMatch, settleHand } from '../src/engine/match';
+import { DEFAULT_RULES } from '../src/engine/rules';
+import { startRound } from '../src/engine/round';
+import { makeView } from '../src/engine/view';
+import { decide, scoreMove } from '../src/ai/expert';
+import { describeCombo } from '../src/ai/describe';
+import { EMPTY_STATS, bombOutcomes, recordHand } from '../src/ui/stats';
+import { cards } from './helpers';
+
+const play = (seat: number, spec: string, level = 2): GameEvent => ({ kind: 'play', seat, combo: analyze(cards(spec), level)[0] });
+
+describe('describeCombo', () => {
+  it('names combos in plain English with the Chinese term', () => {
+    expect(describeCombo(analyze(cards('9S 9D'), 2)[0])).toBe('pair of 9s 对子');
+    expect(describeCombo(analyze(cards('AS 2D 3C 4S 5D'), 9)[0])).toBe('straight A–5 顺子');
+    expect(describeCombo(analyze(cards('7S 7D 7C 7H 7S'), 2)[0])).toBe('5-card bomb of 7s 炸弹');
+    expect(describeCombo(null)).toBe('Pass 过');
+  });
+});
+
+describe('stats', () => {
+  it('counts my bombs and whether they won the trick', () => {
+    const log: GameEvent[] = [
+      play(1, 'AS AD'),
+      play(0, '7S 7D 7C 7H'), // my bomb
+      play(1, '9S 9D 9C 9H'), // beaten
+      { kind: 'pass', seat: 2 },
+      { kind: 'pass', seat: 3 },
+      { kind: 'pass', seat: 0 },
+      { kind: 'trickEnd', winner: 1, leader: 1, inherited: false },
+      play(1, '3S'),
+      play(0, '5S 5D 5C 5H'), // my bomb, wins
+      { kind: 'pass', seat: 1 },
+      { kind: 'pass', seat: 2 },
+      { kind: 'pass', seat: 3 },
+      { kind: 'trickEnd', winner: 0, leader: 0, inherited: false },
+    ];
+    expect(bombOutcomes(log, 0)).toEqual({ used: 2, won: 1 });
+  });
+
+  it('records a hand once (reloads do not double count)', () => {
+    const { result } = settleHand(newMatch(), [0, 2, 1, 3], DEFAULT_RULES);
+    let s = recordHand(EMPTY_STATS, 'm1-1', result, [], 2);
+    s = recordHand(s, 'm1-1', result, [], 2);
+    expect(s.handsPlayed).toBe(1);
+    expect(s.handsWon).toBe(1);
+    expect(s.doubleWins).toBe(1);
+    expect(s.places).toEqual([1, 0, 0, 0]);
+    expect(s.mistakesByHand).toEqual([2]);
+  });
+});
+
+describe('explanations', () => {
+  it('every decision explains itself: reason, alternatives and facts', () => {
+    const match = newMatch();
+    const r = startRound(match, DEFAULT_RULES, makeRng(9));
+    const v = makeView(r, match, DEFAULT_RULES, r.turn);
+    const d = decide(v, 'expert', makeRng(1), 80);
+    expect(d.reason.length).toBeGreaterThan(5);
+    expect(d.alternatives.length).toBeGreaterThan(1);
+    expect(d.facts.some((f) => f.includes('plays'))).toBe(true);
+  });
+
+  it('the coach scores a wasteful move below the expert choice', () => {
+    const match = newMatch();
+    const r = startRound(match, DEFAULT_RULES, makeRng(10));
+    const v = makeView(r, match, DEFAULT_RULES, r.turn);
+    const d = decide(v, 'strong', makeRng(1));
+    // Leading the strongest single in hand (e.g. a joker) on move one is worse.
+    const strongest = [...v.hand].sort((a, b) => b.rank - a.rank)[0];
+    const bad = analyze([strongest], v.level)[0];
+    expect(scoreMove(v, bad)).toBeLessThan(d.alternatives[0].score);
+  });
+});

@@ -9,7 +9,8 @@ import { Action, playAction } from '../engine/round';
 import { partnerOf, teamOf } from '../engine/rules';
 import { returnOptions, tributeOptions } from '../engine/tribute';
 import { PlayerView } from '../engine/view';
-import { Knowledge, isBoss, know } from './knowledge';
+import { Knowledge, anyBombPossible, isBoss, know } from './knowledge';
+import { describeCombo } from './describe';
 import { Plan, planHand } from './plan';
 import { MatchCtx, RState, playout, step } from './rollout';
 import type { Bot } from './simpleBot';
@@ -90,7 +91,7 @@ export interface Ctx {
 }
 
 /** Heuristic ranking of moves (higher = better), with a one-line reason each. */
-export function rankMoves(v: PlayerView, diff: Difficulty, k = know(v)): Move[] {
+export function rankMoves(v: PlayerView, diff: Difficulty, k = know(v), extra?: Combo): Move[] {
   const level = v.level;
   const seat = v.seat;
   const hand = v.hand;
@@ -118,6 +119,7 @@ export function rankMoves(v: PlayerView, diff: Difficulty, k = know(v)): Move[] 
 
   const moves: Move[] = [];
   const cands = candidates(legal, plan, hand.length);
+  if (extra && !cands.some((c) => c.cards.map((x) => x.id).sort().join() === extra.cards.map((x) => x.id).sort().join())) cands.push(extra);
 
   for (const c of cands) {
     if (c.size === hand.length) {
@@ -359,20 +361,57 @@ function softPick(moves: Move[], temp: number, rng: Rng): Move {
   return moves[0];
 }
 
+export interface Alternative {
+  combo: Combo | null;
+  reason: string;
+  /** Heuristic score (higher = better). */
+  score: number;
+  /** Monte Carlo value in levels for my team, when searched. */
+  value?: number;
+}
+
 export interface Decision {
   combo: Combo | null;
   reason: string;
   searched: boolean;
+  /** Top options considered, best first. */
+  alternatives: Alternative[];
+  /** Key facts the decision used. */
+  facts: string[];
+  samples?: number;
+}
+
+const rel = (me: number, s: number) => (s === me ? 'me' : s === partnerOf(me) ? 'partner' : s === (me + 1) % 4 ? 'next opponent (下家)' : 'previous opponent (上家)');
+
+function factsFor(v: PlayerView, k: Knowledge): string[] {
+  const level = v.level;
+  const plan = planHand(v.hand, level);
+  const f: string[] = [];
+  f.push(`My hand needs about ${plan.plays} plays (${plan.bombs} bomb${plan.bombs === 1 ? '' : 's'}).`);
+  const others = [0, 1, 2, 3].filter((s) => s !== v.seat && !k.out[s]).map((s) => `${rel(v.seat, s)} ${k.counts[s]}`);
+  if (others.length) f.push(`Cards left: ${others.join(', ')}.`);
+  if (v.lastPlay) {
+    const t = v.lastPlay;
+    const who = rel(v.seat, t.seat);
+    f.push(`To beat: ${who}'s ${describeCombo(t.combo)}${isBoss(t.combo, k, level) ? ' (only a bomb can beat it)' : ''}.`);
+  } else f.push('I am leading: any combo is allowed.');
+  if (k.out[partnerOf(v.seat)]) f.push('Partner is already out.');
+  const out = v.finished.map((s, i) => `${rel(v.seat, s)} ${['1st', '2nd', '3rd'][i]}`);
+  if (out.length) f.push(`Finished: ${out.join(', ')}.`);
+  if (anyBombPossible(k, level)) f.push('Opponents could still hold a bomb.');
+  return f;
 }
 
 /** Full decision for the play phase. */
 export function decide(v: PlayerView, diff: Difficulty, rng: Rng, budgetMs = 650): Decision {
   const k = know(v);
   const moves = rankMoves(v, diff, k);
-  if (moves.length === 1) return { combo: moves[0].combo, reason: moves[0].reason, searched: false };
+  const facts = factsFor(v, k);
+  const alts = (ms: Move[]): Alternative[] => ms.slice(0, 5).map((m) => ({ combo: m.combo, reason: m.reason, score: m.score }));
+  if (moves.length === 1) return { combo: moves[0].combo, reason: moves[0].reason, searched: false, alternatives: alts(moves), facts };
   if (diff === 'casual') {
     const m = softPick(moves, 1.6, rng);
-    return { combo: m.combo, reason: m.reason, searched: false };
+    return { combo: m.combo, reason: m.reason, searched: false, alternatives: alts(moves), facts };
   }
   const anyLow = [0, 1, 2, 3].some((s) => !k.out[s] && k.counts[s] <= 10);
   const top = moves.slice(0, 4);
@@ -384,12 +423,29 @@ export function decide(v: PlayerView, diff: Difficulty, rng: Rng, budgetMs = 650
     const cands = pass && !top.includes(pass) ? [...top, pass] : top;
     const r = monteCarlo(v, k, cands, rng, budgetMs);
     // Small randomness only among near-equal values.
-    const sorted = [...r.values].sort((a, b) => b.value - a.value);
-    const pick = sorted.length > 1 && sorted[0].value - sorted[1].value < 0.02 && rng() < 0.3 ? sorted[1] : sorted[0];
-    return { combo: pick.combo, reason: pick.reason, searched: true };
+    // The heuristic acts as a prior: near-equal simulated values lean toward the principled move.
+    const heur = (c: Combo | null) => cands.find((m) => m.combo === c)!.score;
+    const total = (x: { combo: Combo | null; value: number }) => x.value + 0.02 * heur(x.combo);
+    const sorted = [...r.values].sort((a, b) => total(b) - total(a));
+    const pick = sorted.length > 1 && total(sorted[0]) - total(sorted[1]) < 0.02 && rng() < 0.3 ? sorted[1] : sorted[0];
+    const alternatives = sorted.map((x) => ({
+      combo: x.combo,
+      reason: x.reason,
+      score: cands.find((m) => m.combo === x.combo)!.score,
+      value: x.value,
+    }));
+    facts.push(`Simulated ${r.samples} possible deals of the hidden cards and played each one out.`);
+    return { combo: pick.combo, reason: pick.reason, searched: true, alternatives, facts, samples: r.samples };
   }
   const m = softPick(moves, diff === 'strong' ? 0.25 : 0.1, rng);
-  return { combo: m.combo, reason: m.reason, searched: false };
+  return { combo: m.combo, reason: m.reason, searched: false, alternatives: alts(moves), facts };
+}
+
+/** Heuristic score of one specific move (for the coach). */
+export function scoreMove(v: PlayerView, combo: Combo | null, diff: Difficulty = 'expert'): number {
+  const moves = rankMoves(v, diff, know(v), combo ?? undefined);
+  const key = (c: Combo | null) => (c ? c.cards.map((x) => x.id).sort((a, b) => a - b).join(',') : 'pass');
+  return moves.find((m) => key(m.combo) === key(combo))?.score ?? moves[moves.length - 1].score;
 }
 
 export function chooseTribute(v: PlayerView): number {

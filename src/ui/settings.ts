@@ -13,6 +13,10 @@ export interface Settings {
   difficulty: Difficulty;
   /** Partner's difficulty (can differ). */
   partnerDifficulty: Difficulty;
+  /** Coach mode: point out meaningfully better moves after I play. */
+  coach: boolean;
+  /** Real match mode: no hints, coach, undo or tracker; realistic counts. */
+  realMatch: boolean;
   rules: Rules;
 }
 
@@ -24,6 +28,8 @@ export const DEFAULT_SETTINGS: Settings = {
   turnTimer: 0,
   difficulty: 'expert',
   partnerDifficulty: 'expert',
+  coach: true,
+  realMatch: false,
   rules: DEFAULT_RULES,
 };
 

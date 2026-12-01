@@ -12,13 +12,15 @@ import { Hand, arrange, defaultColumns } from './Hand';
 
 const NO_SELECTION = new Set<number>();
 import { COMBO_NAMES, PLACES, T, TERMS } from './i18n';
-import { HUMAN, actor, useGame } from './useGame';
+import { GameApi, HUMAN, actor } from './useGame';
+import { describeCombo } from '../ai/describe';
 import { Settings } from './settings';
 import { EndScreen } from './EndScreen';
+import { ReviewScreen } from './ReviewScreen';
 import { Menu } from './Menu';
 import { Flight, FlyingCards } from './FlyingCards';
 
-type Game = ReturnType<typeof useGame>;
+type Game = GameApi;
 
 function useViewport() {
   const [vp, setVp] = useState({ w: window.innerWidth, h: window.innerHeight });
@@ -72,7 +74,21 @@ function PlayedCards({ combo, level }: { combo: Combo; level: number }) {
   );
 }
 
-export function Table({ game, settings, setSettings }: { game: Game; settings: Settings; setSettings: (s: Settings) => void }) {
+export function Table({
+  game,
+  settings,
+  setSettings,
+  learnerPanel,
+  onLearner,
+}: {
+  game: Game;
+  settings: Settings;
+  setSettings: (s: Settings) => void;
+  learnerPanel?: React.ReactNode;
+  onLearner?: () => void;
+}) {
+  const spectator = game.spectator;
+  const real = settings.realMatch && !spectator;
   const { g, error, setError } = game;
   const r: RoundState = g.round;
   const level = r.level;
@@ -85,6 +101,14 @@ export function Table({ game, settings, setSettings }: { game: Game; settings: S
   const [sfIdx, setSfIdx] = useState<Record<string, number>>({});
   const [burst, setBurst] = useState<{ text: string; big: boolean; key: number } | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [reviewOpen, setReviewOpen] = useState(false);
+  const [coachMin, setCoachMin] = useState(false);
+  useEffect(() => {
+    setCoachMin(false);
+    if (!game.coachCard) return;
+    const t = setTimeout(() => setCoachMin(true), 8000);
+    return () => clearTimeout(t);
+  }, [game.coachCard]);
   const [trackerOpen, setTrackerOpen] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [flipVisible, setFlipVisible] = useState(true);
@@ -113,9 +137,11 @@ export function Table({ game, settings, setSettings }: { game: Game; settings: S
   const stackFits = topY + playedH + 4 <= meTop;
   const paStyle: Record<string, React.CSSProperties> = {
     me: { bottom: vp.h - (handTop - controlsH - 6) },
-    top: stackFits ? { top: topY } : { top: 4, left: `calc(50% + ${tall ? 92 : 72}px)`, transform: 'none' },
+    top: stackFits ? { top: topY } : { top: 4, left: `calc(var(--cx) + ${tall ? 92 : 72}px)`, transform: 'none' },
   };
-  const handW = Math.min(vp.w - 2 * Math.max(84, cw * 1.6), cw * 22);
+  // Learner Mode reserves a column on the right for the explanation panel.
+  const reserve = learnerPanel ? Math.round(Math.min(320, vp.w * 0.38)) : 0;
+  const handW = Math.min(vp.w - reserve - 2 * Math.max(84, cw * 1.6), cw * 22);
 
   // Reset per-hand UI when a new hand starts.
   const handKey = `${g.match.handNumber}`;
@@ -125,7 +151,7 @@ export function Table({ game, settings, setSettings }: { game: Game; settings: S
   }, [handKey]);
 
   const who = actor(r);
-  const myTurn = r.phase === 'play' && who === HUMAN && !g.result;
+  const myTurn = r.phase === 'play' && who === HUMAN && !g.result && !spectator;
   const top = r.lastPlay?.combo ?? null;
   const leading = myTurn && !r.lastPlay;
 
@@ -220,8 +246,8 @@ export function Table({ game, settings, setSettings }: { game: Game; settings: S
   const selCards = useMemo(() => myHand.filter((c) => selected.has(c.id)), [myHand, selected]);
 
   // Tribute / return mode for the human.
-  const tributeMode = r.phase === 'tribute' && who === HUMAN;
-  const returnMode = r.phase === 'return' && who === HUMAN;
+  const tributeMode = r.phase === 'tribute' && who === HUMAN && !spectator;
+  const returnMode = r.phase === 'return' && who === HUMAN && !spectator;
   const allowed = useMemo(() => {
     if (tributeMode) return new Set(tributeOptions(myHand, level).map((c) => c.id));
     if (returnMode) return new Set(returnOptions(myHand, level).map((c) => c.id));
@@ -297,6 +323,17 @@ export function Table({ game, settings, setSettings }: { game: Game; settings: S
     game.play(readings[0]);
     setSelected(new Set());
   };
+  const doExpert = () => {
+    setNotice('Expert is thinking…');
+    game
+      .askExpert()
+      .then((ans) => {
+        if (ans.combo) setSelected(new Set(ans.combo.cards.map((c) => c.id)));
+        else setSelected(new Set());
+        setNotice(`Expert: ${describeCombo(ans.combo)}. ${ans.reason}.`);
+      })
+      .catch(() => setNotice(null));
+  };
   const doHint = () => {
     if (!legal.length) {
       setError('No cards can beat this — tap Pass');
@@ -336,14 +373,14 @@ export function Table({ game, settings, setSettings }: { game: Game; settings: S
 
   const acts = trickActions(r.log);
   const counts = r.hands.map((h) => h.length);
-  const countLabel = (s: number) => (settings.rules.realisticCounts && counts[s] > 10 ? '10+' : String(counts[s]));
+  const countLabel = (s: number) => (g.rules.realisticCounts && counts[s] > 10 ? '10+' : String(counts[s]));
   const place = (s: number) => r.finished.indexOf(s);
   const levelTeam = r.levelTeam ?? 0;
 
   const seat = (s: number, pos: string) => {
     const p = PLAYERS[s];
     const pl = place(s);
-    const exact = !settings.rules.realisticCounts || counts[s] <= 10;
+    const exact = !g.rules.realisticCounts || counts[s] <= 10;
     return (
       <div className={`seat seat-${pos} ${who === s && !g.result ? 'turn' : ''}`}>
         <div className="avatar" style={{ borderColor: p.frame }}>
@@ -356,7 +393,7 @@ export function Table({ game, settings, setSettings }: { game: Game; settings: S
           )}
           {exact && counts[s] > 0 && counts[s] <= 10 && s !== HUMAN && <div className="count-bubble">{counts[s]}</div>}
         </div>
-        <div className="name-tag">{s === HUMAN ? `${p.name} · Lv ${rankLabel(g.match.levels[0])}` : p.name}</div>
+        <div className="name-tag">{s === HUMAN ? `${spectator ? 'Your bot' : p.name} · Lv ${rankLabel(g.match.levels[0])}` : p.name}</div>
         {s !== HUMAN && counts[s] > 0 && <CardBack count={countLabel(s)} />}
       </div>
     );
@@ -428,12 +465,21 @@ export function Table({ game, settings, setSettings }: { game: Game; settings: S
           <T {...TERMS.pass} />
         </button>
         {timerEl}
-        <button className="pill blue" onClick={doHint}>
-          <T {...TERMS.hint} />
-        </button>
+        {!real && (
+          <button className="pill blue" onClick={doHint}>
+            <T {...TERMS.hint} />
+          </button>
+        )}
         <button className={`pill green ${readings.length ? '' : 'off'}`} onClick={doPlay}>
           <T {...TERMS.play} />
         </button>
+        {!real && (
+          <button className="pill purple small" onClick={doExpert} title="Expert suggestion">
+            Expert
+            <br />
+            <span className="zh">专家</span>
+          </button>
+        )}
       </div>
     );
   };
@@ -441,7 +487,10 @@ export function Table({ game, settings, setSettings }: { game: Game; settings: S
   const flipShown = r.flip && r.log.length === 0 && flipVisible;
 
   return (
-    <div className="table" style={{ ['--cw' as string]: `${cw}px`, ['--ch' as string]: `${ch}px` }}>
+    <div
+      className={`table ${learnerPanel ? 'learner' : ''}`}
+      style={{ ['--cw' as string]: `${cw}px`, ['--ch' as string]: `${ch}px`, ['--reserve' as string]: `${reserve}px` }}
+    >
       <div className="rim" />
       <div className="watermark">
         <div>Guan Dan Practice</div>
@@ -465,7 +514,7 @@ export function Table({ game, settings, setSettings }: { game: Game; settings: S
       </div>
 
       <div className="topright">
-        {settings.trackerEnabled && (
+        {settings.trackerEnabled && !real && (
           <button className="icon-btn" onClick={() => setTrackerOpen((o) => !o)} title="Card tracker 记牌器">
             <svg viewBox="0 0 24 24" width="22" height="22">
               <rect x="4" y="4" width="13" height="17" rx="2" fill="#fff" stroke="#333" strokeWidth="1.5" />
@@ -480,7 +529,7 @@ export function Table({ game, settings, setSettings }: { game: Game; settings: S
         </button>
       </div>
 
-      {trackerOpen && settings.trackerEnabled && (
+      {trackerOpen && settings.trackerEnabled && !real && (
         <div className="tracker" onClick={() => setTrackerOpen(false)}>
           <div className="tracker-title">
             <T inline {...TERMS.tracker} /> — unseen copies
@@ -516,7 +565,7 @@ export function Table({ game, settings, setSettings }: { game: Game; settings: S
         </div>
       )}
 
-      {humanControls()}
+      {!spectator && humanControls()}
 
       {showPartner && (
         <div className="ph-title" style={{ bottom: sfH + handH + 2 }}>
@@ -550,7 +599,7 @@ export function Table({ game, settings, setSettings }: { game: Game; settings: S
         )}
       </div>
 
-      {r.phase === 'play' && !g.result && (
+      {r.phase === 'play' && !g.result && !spectator && (
         <div className="sf-bar">
           <span className="sf-label">
             <T inline {...TERMS.straightFlush} />
@@ -611,8 +660,41 @@ export function Table({ game, settings, setSettings }: { game: Game; settings: S
 
       <FlyingCards flights={flights} level={level} onDone={(id) => setFlights((fl) => fl.filter((f) => f.id !== id))} />
 
-      {g.result && <EndScreen game={game} />}
-      {menuOpen && <Menu game={game} settings={settings} setSettings={setSettings} onClose={() => setMenuOpen(false)} />}
+      {learnerPanel}
+
+      {!spectator && game.canUndo && (
+        <button className="undo-btn" onClick={() => { game.undo(); setSelected(new Set()); }} title="Undo my last move">
+          ↶ Undo
+        </button>
+      )}
+
+      {game.coachCard && !g.result && coachMin && (
+        <button className="coach-chip" onClick={() => setCoachMin(false)}>
+          ⚑ Coach
+        </button>
+      )}
+      {game.coachCard && !g.result && !coachMin && (
+        <div className="coach-card">
+          <button className="coach-x" onClick={game.dismissCoach} aria-label="Dismiss">
+            ✕
+          </button>
+          <div className="coach-title">Coach 教练</div>
+          <div>
+            Expert would play: <b>{game.coachCard.expert}</b>
+          </div>
+          <div className="coach-why">{game.coachCard.reason}.</div>
+          <div className="coach-small">
+            You played {game.coachCard.mine}.{' '}
+            {game.coachCard.unit === 'levels' ? `Estimated cost ≈ ${game.coachCard.diff.toFixed(2)} levels.` : ''}
+          </div>
+        </div>
+      )}
+
+      {g.result && !reviewOpen && <EndScreen game={game} onReview={spectator ? undefined : () => setReviewOpen(true)} />}
+      {reviewOpen && <ReviewScreen g={g} mistakes={game.mistakes} onClose={() => setReviewOpen(false)} />}
+      {menuOpen && (
+        <Menu game={game} settings={settings} setSettings={setSettings} onClose={() => setMenuOpen(false)} onLearner={onLearner} />
+      )}
     </div>
   );
 }

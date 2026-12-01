@@ -1,0 +1,102 @@
+import { Card, cardLabel, cardPower, isWild } from '../engine/cards';
+import { describeCombo } from '../ai/describe';
+import { PLAYERS } from './Avatar';
+import { CardView } from './CardView';
+import { GameState, Mistake } from './useGame';
+
+const ROLES = ['Me', 'Right opp.', 'Partner', 'Left opp.'];
+
+function sorted(h: Card[], level: number) {
+  return [...h].sort((a, b) => cardPower(b, level) + (isWild(b, level) ? 0.5 : 0) - cardPower(a, level) - (isWild(a, level) ? 0.5 : 0));
+}
+
+export function ReviewScreen({ g, mistakes, onClose }: { g: GameState; mistakes: Mistake[]; onClose: () => void }) {
+  const r = g.round;
+  const level = r.level;
+  const worst = [...mistakes].sort((a, b) => (b.unit === 'levels' ? b.diff * 4 : b.diff) - (a.unit === 'levels' ? a.diff * 4 : a.diff)).slice(0, 3);
+  const flagged = new Map(mistakes.map((m) => [m.logIndex, m]));
+  let trick = 1;
+  return (
+    <div className="rules-page review">
+      <div className="rp-head">
+        <h1>Hand review 复盘 · Hand {g.match.handNumber + 1}</h1>
+        <button className="pill yellow small" onClick={onClose}>Close</button>
+      </div>
+
+      <section>
+        <h2>My biggest mistakes</h2>
+        {worst.length === 0 && <p>No meaningful mistakes flagged by the coach this hand. Nicely played!</p>}
+        {worst.map((m, i) => (
+          <div key={i} className="mistake">
+            <div>
+              <b>{i + 1}.</b> You played <b>{m.mine}</b>; expert would play <b>{m.expert}</b>.
+            </div>
+            <div className="m-why">{m.reason}.</div>
+            <div className="m-cost">
+              Estimated cost: {m.unit === 'levels' ? `≈ ${m.diff.toFixed(2)} levels (simulated)` : `${m.diff.toFixed(1)} heuristic points`}
+            </div>
+          </div>
+        ))}
+      </section>
+
+      <section>
+        <h2>Original hands (as dealt)</h2>
+        {r.dealt.map((h, s) => (
+          <div key={s} className="rv-hand">
+            <div className="rv-name">
+              {PLAYERS[s].name} <small>({ROLES[s]})</small>
+            </div>
+            <div className="rv-cards">
+              {sorted(h, level).map((c) => (
+                <div className="rv-card" key={c.id}>
+                  <CardView card={c} level={level} small />
+                </div>
+              ))}
+            </div>
+          </div>
+        ))}
+      </section>
+
+      <section>
+        <h2>Timeline</h2>
+        {r.tribute && r.tribute.kind !== 'none' && (
+          <div className="tl-row tl-note">
+            {r.tribute.kind === 'anti'
+              ? `Anti-tribute 抗贡: ${r.tribute.reason}`
+              : r.tribute.transfers.map((t) => `${PLAYERS[t.from].name} → ${PLAYERS[t.to].name} ${t.kind === 'tribute' ? '进贡' : '还贡'} ${cardLabel(t.card)}`).join(' · ')}
+          </div>
+        )}
+        {r.flip && <div className="tl-row tl-note">Flipped {cardLabel(r.flip.card)}: {PLAYERS[r.flip.seat].name} leads.</div>}
+        <div className="tl-row tl-trick">Trick 1</div>
+        {r.log.map((e, i) => {
+          const m = flagged.get(i);
+          const mark = m ? <span className="tl-flag" title={`Expert: ${m.expert}`}>⚑ expert: {m.expert}</span> : null;
+          if (e.kind === 'play')
+            return (
+              <div key={i} className={`tl-row ${e.seat === 0 ? 'mine' : ''}`}>
+                <span className="tl-who">{PLAYERS[e.seat].name}</span> {describeCombo(e.combo)} <span className="tl-cards">{e.combo.cards.map(cardLabel).join(' ')}</span> {mark}
+              </div>
+            );
+          if (e.kind === 'pass')
+            return (
+              <div key={i} className={`tl-row pass ${e.seat === 0 ? 'mine' : ''}`}>
+                <span className="tl-who">{PLAYERS[e.seat].name}</span> pass {mark}
+              </div>
+            );
+          if (e.kind === 'out')
+            return (
+              <div key={i} className="tl-row tl-note">
+                {PLAYERS[e.seat].name} is out ({['1st', '2nd', '3rd', 'last'][e.place - 1]})
+              </div>
+            );
+          trick++;
+          return (
+            <div key={i} className="tl-row tl-trick">
+              {e.inherited ? `接风: ${PLAYERS[e.leader].name} inherits the lead · ` : `${PLAYERS[e.winner].name} wins the trick · `}Trick {trick}
+            </div>
+          );
+        })}
+      </section>
+    </div>
+  );
+}

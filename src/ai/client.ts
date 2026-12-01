@@ -1,16 +1,10 @@
 // Main-thread side of the AI worker (falls back to running inline if workers are unavailable).
-import { Combo } from '../engine/combos';
 import { makeRng } from '../engine/cards';
 import { PlayerView } from '../engine/view';
-import { Difficulty, decide } from './expert';
+import { Decision, Difficulty, decide } from './expert';
 import BotWorker from './worker?worker&inline';
 
-export interface BotAnswer {
-  combo: Combo | null;
-  reason: string;
-  searched: boolean;
-  ms: number;
-}
+export type BotAnswer = Decision & { ms: number };
 
 let worker: Worker | null = null;
 let nextId = 1;
@@ -24,7 +18,7 @@ function getWorker(): Worker | null {
       const { id, error, ...ans } = e.data;
       const res = pending.get(id);
       pending.delete(id);
-      if (res) res(error ? { combo: null, reason: 'error', searched: false, ms: 0 } : (ans as BotAnswer));
+      if (res) res(error ? { combo: null, reason: 'error', searched: false, alternatives: [], facts: [], ms: 0 } : (ans as BotAnswer));
     };
     return worker;
   } catch {
