@@ -74,29 +74,80 @@ export function step(s: RState, seat: number, combo: Combo | null): boolean {
   return false;
 }
 
-/** The fast playout policy. */
+/** Weakest / strongest group by top card (ties: prefer shedding more cards). */
+const weakest = (gs: Combo[]) => gs.reduce((a, b) => (maxPower(b) < maxPower(a) || (maxPower(b) === maxPower(a) && b.size > a.size) ? b : a));
+const strongest = (gs: Combo[]) => gs.reduce((a, b) => (maxPower(b) > maxPower(a) ? b : a));
+
+/** Break a pair/triple (never a bomb) to beat a single or pair: used to stop a player who is nearly out. */
+function breakToBeat(s: RState, seat: number, top: Combo): Combo | null {
+  if (top.type !== 'single' && top.type !== 'pair') return null;
+  const need = top.size;
+  const bombCards = new Set(s.plans[seat].filter(isBomb).flatMap((g) => g.cards.map((c) => c.id)));
+  const byRank = new Map<number, Card[]>();
+  for (const c of s.hands[seat]) {
+    if (bombCards.has(c.id)) continue;
+    const k = cardPower(c, LV);
+    byRank.set(k, [...(byRank.get(k) ?? []), c]);
+  }
+  const ranks = [...byRank.keys()].filter((k) => k > top.key && byRank.get(k)!.length >= need).sort((a, b) => a - b);
+  for (const k of ranks) {
+    const cards = byRank.get(k)!.slice(0, need);
+    // A pair must be two cards of one rank (and jokers only pair with the same joker).
+    if (need === 2 && cards[0].rank !== cards[1].rank) continue;
+    return { type: top.type, key: k, size: need, cards, wilds: [], rank: cards[0].rank };
+  }
+  return null;
+}
+
+/**
+ * The fast playout policy. Each player follows their hand plan, but plays like a real
+ * player around the endgame: feeds a partner who is nearly out, avoids leading what a
+ * nearly-out opponent can follow, breaks a pair or bombs to stop them.
+ */
 export function fastPolicy(s: RState, seat: number): Combo | null {
   LV = s.level;
   const plan = s.plans[seat];
+  const partner = partnerOf(seat);
+  const nxt = nextActive(s, seat);
+  const nextOpp = teamOf(nxt) !== teamOf(seat);
+  const nextCount = s.hands[nxt].length;
+  const partnerCount = active(s, partner) ? s.hands[partner].length : 99;
   if (!s.top) {
     if (plan.length === 1) return plan[0];
     const non = plan.filter((g) => !isBomb(g));
     if (!non.length) return [...plan].sort((a, b) => bombStrength(a) - bombStrength(b))[0];
-    // If only one non-bomb group remains, cash bombs first is pointless: just lead it.
-    return non.reduce((a, b) => (maxPower(b) < maxPower(a) || (maxPower(b) === maxPower(a) && b.size > a.size) ? b : a));
+    // Feed a partner who is about to go out.
+    if (partnerCount <= 2) {
+      const feed = non.filter((g) => g.size <= partnerCount);
+      if (feed.length) return weakest(feed);
+    }
+    // Don't lead what a nearly-out next opponent can follow.
+    if (nextOpp && nextCount <= 3) {
+      const safe = non.filter((g) => g.size > nextCount);
+      return safe.length ? weakest(safe) : strongest(non);
+    }
+    return weakest(non);
   }
   const top = s.top;
-  const partner = partnerOf(seat);
   const finishing = plan.length === 1 && beats(plan[0], top.combo);
   if (finishing) return plan[0];
-  if (top.seat === partner) return null;
-  const topCount = s.hands[top.seat].length;
-  const beaters = plan.filter((g) => !isBomb(g) && beats(g, top.combo)).sort((a, b) => a.key - b.key);
-  if (beaters.length) {
-    const g = beaters[0];
-    if (maxPower(g) < 15 || topCount <= 6 || plan.length <= 3) return g;
+  const plainBeaters = plan.filter((g) => !isBomb(g) && beats(g, top.combo)).sort((a, b) => a.key - b.key);
+  if (top.seat === partner) {
+    // Take over only when partner's play won't hold and the next opponent is about to finish.
+    if (nextOpp && nextCount <= 2 && plainBeaters.length) return plainBeaters[0];
+    return null;
   }
-  if (topCount <= 6 || plan.length <= 2) {
+  const topCount = s.hands[top.seat].length;
+  const urgent = topCount <= 6 || (nextOpp && nextCount <= 3);
+  if (plainBeaters.length) {
+    const g = plainBeaters[0];
+    if (maxPower(g) < 15 || urgent || plan.length <= 3) return g;
+  }
+  if (urgent) {
+    const broken = breakToBeat(s, seat, top.combo);
+    if (broken) return broken;
+  }
+  if (urgent || plan.length <= 2) {
     const bombs = plan.filter((g) => isBomb(g) && beats(g, top.combo)).sort((a, b) => bombStrength(a) - bombStrength(b) || a.key - b.key);
     if (bombs.length) return bombs[0];
   }

@@ -96,6 +96,9 @@ describe('expert principles', () => {
 
   it('bombs an opponent who is about to go out', () => {
     const r = position({ mine: '7S 7D 7C 7H 3S 4D 9C JD', counts: [2, 12, 13], top: { seat: 1, spec: 'AS AD' } });
+    // Partner and the other opponent already passed: only I can stop them now.
+    r.log.push({ kind: 'pass', seat: 2 }, { kind: 'pass', seat: 3 });
+    r.passesInRow = 2;
     const d = decide(view(r), 'expert', makeRng(2), 200);
     expect(d.combo && isBomb(d.combo)).toBe(true);
   });

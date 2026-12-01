@@ -17,6 +17,9 @@ import type { Bot } from './simpleBot';
 
 export type Difficulty = 'casual' | 'strong' | 'expert';
 
+/** Thinking time per searched move (ms). */
+export const budgetFor = (_d: Difficulty) => 650;
+
 export interface Move {
   combo: Combo | null; // null = pass
   score: number;
@@ -212,6 +215,9 @@ export function rankMoves(v: PlayerView, diff: Difficulty, k = know(v), extra?: 
         const tc = counts[topSeat];
         if (tc <= 6) urgency += 4;
         if (tc <= 3) urgency += 3; // they are about to go out
+        // Last chance: everyone else already passed, so if I pass they lead their last cards.
+        const othersToAct = [0, 1, 2, 3].filter((x) => x !== seat && x !== topSeat && !k.out[x]).length;
+        if (tc <= 3 && k.passesInRow >= othersToAct) urgency += 3;
         else if (tc <= 10) urgency += 1.5;
         if (topSeat === (seat + 3) % 4) urgency += 0.6; // pressure your 上家
         if (partnerOutFirst) urgency += 1.5; // must not finish last
@@ -507,7 +513,7 @@ export function chooseReturn(v: PlayerView): number {
   return best.id;
 }
 
-export function makeBot(diff: Difficulty, budgetMs = 650, maxSamples = 150): Bot {
+export function makeBot(diff: Difficulty, budgetMs = budgetFor(diff), maxSamples = 150): Bot {
   return {
     play(v, rng): Action {
       const d = decide(v, diff, rng, budgetMs, maxSamples);

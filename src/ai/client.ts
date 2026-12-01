@@ -1,7 +1,7 @@
 // Main-thread side of the AI worker (falls back to running inline if workers are unavailable).
 import { makeRng } from '../engine/cards';
 import { PlayerView } from '../engine/view';
-import { Decision, Difficulty, decide } from './expert';
+import { Decision, Difficulty, budgetFor, decide } from './expert';
 import BotWorker from './worker?worker&inline';
 
 export type BotAnswer = Decision & { ms: number };
@@ -26,7 +26,7 @@ function getWorker(): Worker | null {
   }
 }
 
-export function askBot(view: PlayerView, diff: Difficulty, seed: number, budget = 650): Promise<BotAnswer> {
+export function askBot(view: PlayerView, diff: Difficulty, seed: number, budget = budgetFor(diff)): Promise<BotAnswer> {
   const w = getWorker();
   if (!w) {
     const t0 = performance.now();

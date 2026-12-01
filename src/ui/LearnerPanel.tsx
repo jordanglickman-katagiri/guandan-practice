@@ -25,7 +25,7 @@ function MiniHand({ cards, level }: { cards: Card[]; level: number }) {
 function DiffPicker({ L }: { L: LearnerApi }) {
   const opts = (
     <>
-      <option value="expert">Expert</option>
+                <option value="expert">Expert</option>
       <option value="strong">Strong</option>
       <option value="casual">Casual</option>
     </>
