@@ -91,7 +91,7 @@ describe('expert principles', () => {
     });
     r.log.push({ kind: 'pass', seat: 3 });
     r.passesInRow = 1;
-    expect(decide(view(r), 'expert', makeRng(1), 100).combo).toBeNull();
+    expect(decide(view(r), 'expert', makeRng(1), 1e9, 60).combo).toBeNull();
   });
 
   it('bombs an opponent who is about to go out', () => {
@@ -99,7 +99,7 @@ describe('expert principles', () => {
     // Partner and the other opponent already passed: only I can stop them now.
     r.log.push({ kind: 'pass', seat: 2 }, { kind: 'pass', seat: 3 });
     r.passesInRow = 2;
-    const d = decide(view(r), 'expert', makeRng(2), 200);
+    const d = decide(view(r), 'expert', makeRng(2), 1e9, 60);
     expect(d.combo && isBomb(d.combo)).toBe(true);
   });
 
@@ -109,7 +109,7 @@ describe('expert principles', () => {
       counts: [25, 24, 25],
       top: { seat: 1, spec: 'AS' },
     });
-    const d = decide(view(r), 'expert', makeRng(3), 200);
+    const d = decide(view(r), 'expert', makeRng(3), 1e9, 60);
     expect(d.combo === null || !isBomb(d.combo)).toBe(true);
   });
 
