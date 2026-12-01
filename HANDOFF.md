@@ -4,8 +4,8 @@
 All 5 milestones from the build spec are complete, plus **Learner Mode** (user request).
 - 85 automated tests pass (`npm test`, ~3 min including a 2,000-hand bot simulation).
 - Test build (private claude.ai page): https://claude.ai/artifact/518oqCEzbwCgdJbAZtBgBZ
-- Code lives in git (branch `main`) in this folder. **Not yet on GitHub** (GitHub was never connected).
-  Backups were sent as zip files in the chat (latest: `guandan-practice-milestone5.zip` / `guandan-practice-latest.zip`).
+- Code is on GitHub: https://github.com/jordanglickman-katagiri/guandan-practice (branch `main`).
+- Site (once Pages is enabled: Settings → Pages → Source: GitHub Actions): https://jordanglickman-katagiri.github.io/guandan-practice/
 
 ## Round 2 improvements (after Milestone 5)
 - Expert AI: the search only considers moves the expert rules rate as plausible → early bombs 107→~4 per 60 hands,
@@ -36,7 +36,7 @@ All 5 milestones from the build spec are complete, plus **Learner Mode** (user r
 
 ## Known issues / open questions
 See the list in the chat message of 2026-12-01, mirrored here:
-1. GitHub not connected — biggest risk; code exists only here + zip backups.
+1. (fixed) Code pushed to GitHub. Pages must be enabled once in the repo settings.
 2. The claude.ai test page can't be added to the iPhone home screen and has no offline mode (needs GitHub Pages).
 3. Bots only measured against other bots, never against humans. Bot-vs-bot double-win rate (50–60%) looks high.
 4. Coach thresholds are heuristic; "points" costs (when no search ran) are rough.
