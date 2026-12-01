@@ -81,12 +81,16 @@ export function Menu({
   setSettings,
   onClose,
   onLearner,
+  onOnline,
+  online,
 }: {
   game: GameApi;
   settings: Settings;
   setSettings: (s: Settings) => void;
   onClose: () => void;
   onLearner?: () => void;
+  onOnline?: () => void;
+  online?: boolean;
 }) {
   const [tab, setTab] = useState<Tab>('main');
   const tx = useTx();
@@ -98,20 +102,34 @@ export function Menu({
       <div className="menu" onClick={(e) => e.stopPropagation()}>
         {tab === 'main' && (
           <>
-            <button
-              className="menu-item"
-              onClick={() => {
-                if (confirmNew) {
-                  game.newGame();
-                  onClose();
-                } else setConfirmNew(true);
-              }}
-            >
-              {tx(confirmNew ? 'Tap again: the current match will be lost' : 'New Match 新比赛')}
-            </button>
+            {!online && (
+              <button
+                className="menu-item"
+                onClick={() => {
+                  if (confirmNew) {
+                    game.newGame();
+                    onClose();
+                  } else setConfirmNew(true);
+                }}
+              >
+                {tx(confirmNew ? 'Tap again: the current match will be lost' : 'New Match 新比赛')}
+              </button>
+            )}
             <button className="menu-item" onClick={() => setTab('settings')}>
               {tx('Settings 设置')}
             </button>
+            {onOnline && (
+              <button
+                className="menu-item learner-item"
+                onClick={() => {
+                  onOnline();
+                  onClose();
+                }}
+              >
+                {tx('Play with friends 好友对战')}
+                <small> — share a link; friends pick seats, bots fill the rest</small>
+              </button>
+            )}
             {onLearner && (
               <button
                 className="menu-item learner-item"

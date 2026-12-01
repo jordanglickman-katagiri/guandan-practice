@@ -7,10 +7,13 @@ import { partnerOf } from '../engine/rules';
 import { returnOptions, tributeOptions } from '../engine/tribute';
 import { planHand, sortGroups } from '../ai/plan';
 import { Avatar, Mascot, PLAYERS } from './Avatar';
+import { useNames } from './names';
 import { CardBack, CardView } from './CardView';
 import { ColSpec, Hand, arrange, defaultColumns } from './Hand';
 
 const NO_SELECTION = new Set<number>();
+/** The user's Spotify playlist (opens in the Spotify app on iPhone; Spotify remembers shuffle). */
+export const PLAYLIST_URL = 'https://open.spotify.com/playlist/26xHk0w8Kpcq3eSBjmnAmu';
 import { COMBO_NAMES, PLACES, T, TERMS, useTx } from './i18n';
 import { GameApi, HUMAN, actor } from './useGame';
 import { describeCombo } from '../ai/describe';
@@ -81,16 +84,23 @@ export function Table({
   setSettings,
   learnerPanel,
   onLearner,
+  onOnline,
+  online,
 }: {
   game: Game;
   settings: Settings;
   setSettings: (s: Settings) => void;
   learnerPanel?: React.ReactNode;
   onLearner?: () => void;
+  onOnline?: () => void;
+  /** Set during an online game: status chip + leave action. */
+  online?: { label: string; status: 'ok' | 'warn'; onLeave: () => void };
 }) {
   const spectator = game.spectator;
+  const names = useNames();
   const tx = useTx();
-  const real = settings.realMatch && !spectator;
+  // Online games play like the real table: no hints, coach, undo or tracker.
+  const real = (settings.realMatch || !!online) && !spectator;
   const { g, error, setError } = game;
   const r: RoundState = g.round;
   const level = r.level;
@@ -182,7 +192,7 @@ export function Table({
         setBurst({ text, big, key: Date.now() });
       }
       if (e.kind === 'trickEnd' && e.inherited) {
-        setNotice(`接风 Inherit the lead: ${PLAYERS[e.leader].name} leads`);
+        setNotice(`接风 Inherit the lead: ${names[e.leader]} leads`);
       }
     }
   }, [r.log]);
@@ -211,7 +221,7 @@ export function Table({
       return;
     }
     if (tr.kind === 'anti' && transfersShown.current === 0) {
-      setNotice(`抗贡 Anti-tribute! ${tr.reason}. ${PLAYERS[tr.leader!].name} leads.`);
+      setNotice(`抗贡 Anti-tribute! ${tr.reason}. ${names[tr.leader!]} leads.`);
       transfersShown.current = -1;
     }
     if (tr.kind === 'none' && tr.reason && transfersShown.current === 0) {
@@ -224,7 +234,7 @@ export function Table({
       const lines = fresh.map((t) => {
         const visible = t.from === HUMAN || t.to === HUMAN;
         const verb = t.kind === 'tribute' ? '进贡 tribute' : '还贡 return';
-        return `${PLAYERS[t.from].name} → ${PLAYERS[t.to].name}: ${verb}${visible ? ` ${cardLabel(t.card)}` : ''}`;
+        return `${names[t.from]} → ${names[t.to]}: ${verb}${visible ? ` ${cardLabel(t.card)}` : ''}`;
       });
       setNotice(lines.join(' · ') + (tr.tie && fresh[0]?.kind === 'tribute' ? ' (equal cards → given clockwise)' : ''));
       const stamp = Date.now();
@@ -248,8 +258,9 @@ export function Table({
   const selCards = useMemo(() => myHand.filter((c) => selected.has(c.id)), [myHand, selected]);
 
   // Tribute / return mode for the human.
-  const tributeMode = r.phase === 'tribute' && who === HUMAN && !spectator;
-  const returnMode = r.phase === 'return' && who === HUMAN && !spectator;
+  // I owe tribute / a return whenever I'm among those pending (others may be choosing at the same time).
+  const tributeMode = r.phase === 'tribute' && !spectator && !!r.tribute?.tributors.includes(HUMAN) && !r.tribute.chosen[HUMAN];
+  const returnMode = r.phase === 'return' && !spectator && !!r.tribute?.pendingReturns.some((p) => p.from === HUMAN);
   const allowed = useMemo(() => {
     if (tributeMode) return new Set(tributeOptions(myHand, level).map((c) => c.id));
     if (returnMode) return new Set(returnOptions(myHand, level).map((c) => c.id));
@@ -441,7 +452,7 @@ export function Table({
           )}
           {exact && counts[s] > 0 && counts[s] <= 10 && s !== HUMAN && <div className="count-bubble">{counts[s]}</div>}
         </div>
-        <div className="name-tag">{s === HUMAN ? `${spectator ? 'Your bot' : p.name} · Lv ${rankLabel(g.match.levels[0])}` : p.name}</div>
+        <div className="name-tag">{s === HUMAN ? `${spectator ? 'Your bot' : names[s]} · Lv ${rankLabel(g.match.levels[0])}` : names[s]}</div>
         {s !== HUMAN && counts[s] > 0 && <CardBack count={countLabel(s)} />}
       </div>
     );
@@ -458,7 +469,7 @@ export function Table({
   };
 
   // Partner's hand face up after I go out.
-  const showPartner = settings.showPartnerHand && place(HUMAN) >= 0 && r.phase === 'play' && r.hands[partnerOf(HUMAN)].length > 0;
+  const showPartner = !online && settings.showPartnerHand && place(HUMAN) >= 0 && r.phase === 'play' && r.hands[partnerOf(HUMAN)].length > 0;
 
   // Card tracker: copies still unseen from my point of view.
   const tracker = useMemo(() => {
@@ -566,6 +577,16 @@ export function Table({
       </div>
 
       <div className="topright">
+        <a
+          className="icon-btn music-btn"
+          href={PLAYLIST_URL}
+          target="_blank"
+          rel="noopener noreferrer"
+          title="Music: opens your playlist in Spotify"
+          onClick={() => setNotice(tx('Opening Spotify 音乐: tap Shuffle play, then switch back to the game'))}
+        >
+          ♫
+        </a>
         {settings.trackerEnabled && !real && (
           <button className="icon-btn" onClick={() => setTrackerOpen((o) => !o)} title="Card tracker 记牌器">
             <svg viewBox="0 0 24 24" width="22" height="22">
@@ -612,7 +633,7 @@ export function Table({
             <CardView card={r.flip!.card} level={level} />
           </div>
           <div className="flip-text">
-            Flipped {cardLabel(r.flip!.card)} → {PLAYERS[r.flip!.seat].name} {r.flip!.seat === HUMAN ? 'lead' : 'leads'}
+            Flipped {cardLabel(r.flip!.card)} → {names[r.flip!.seat]} {r.flip!.seat === HUMAN ? 'lead' : 'leads'}
           </div>
         </div>
       )}
@@ -621,7 +642,7 @@ export function Table({
 
       {showPartner && (
         <div className="ph-title" style={{ bottom: sfH + handH + 2 }}>
-          <T inline {...TERMS.partnerHand} /> · {PLAYERS[partnerOf(HUMAN)].name}
+          <T inline {...TERMS.partnerHand} /> · {names[partnerOf(HUMAN)]}
         </div>
       )}
       <div className="hand-wrap" style={{ height: handH }}>
@@ -721,6 +742,13 @@ export function Table({
 
       {learnerPanel}
 
+      {online && (
+        <div className={`online-chip ${online.status}`}>
+          {online.status === 'ok' ? '●' : '○'} {online.label}
+          <button onClick={online.onLeave}>Leave</button>
+        </div>
+      )}
+
       {!spectator && game.canUndo && (
         <button className="undo-btn" onClick={() => { game.undo(); setSelected(new Set()); }} title="Undo my last move">
           ↶ Undo
@@ -752,7 +780,7 @@ export function Table({
       {g.result && !reviewOpen && <EndScreen game={game} onReview={spectator ? undefined : () => setReviewOpen(true)} />}
       {reviewOpen && <ReviewScreen g={g} mistakes={game.mistakes} onClose={() => setReviewOpen(false)} />}
       {menuOpen && (
-        <Menu game={game} settings={settings} setSettings={setSettings} onClose={() => setMenuOpen(false)} onLearner={onLearner} />
+        <Menu game={game} settings={settings} setSettings={setSettings} onClose={() => setMenuOpen(false)} onLearner={onLearner} onOnline={onOnline} online={!!online} />
       )}
     </div>
   );

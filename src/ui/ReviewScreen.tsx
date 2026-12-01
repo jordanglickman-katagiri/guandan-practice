@@ -1,6 +1,7 @@
 import { Card, cardLabel, cardPower, isWild } from '../engine/cards';
 import { describeCombo } from '../ai/describe';
 import { PLAYERS } from './Avatar';
+import { useNames } from './names';
 import { CardView } from './CardView';
 import { GameState, Mistake } from './useGame';
 import { useTx } from './i18n';
@@ -13,6 +14,7 @@ function sorted(h: Card[], level: number) {
 
 export function ReviewScreen({ g, mistakes, onClose }: { g: GameState; mistakes: Mistake[]; onClose: () => void }) {
   const tx = useTx();
+  const names = useNames();
   const r = g.round;
   const level = r.level;
   const worst = [...mistakes].sort((a, b) => (b.unit === 'levels' ? b.diff * 4 : b.diff) - (a.unit === 'levels' ? a.diff * 4 : a.diff)).slice(0, 3);
@@ -46,7 +48,7 @@ export function ReviewScreen({ g, mistakes, onClose }: { g: GameState; mistakes:
         {r.dealt.map((h, s) => (
           <div key={s} className="rv-hand">
             <div className="rv-name">
-              {PLAYERS[s].name} <small>({ROLES[s]})</small>
+              {names[s]} <small>({ROLES[s]})</small>
             </div>
             <div className="rv-cards">
               {sorted(h, level).map((c) => (
@@ -66,11 +68,11 @@ export function ReviewScreen({ g, mistakes, onClose }: { g: GameState; mistakes:
             {tx(
               r.tribute.kind === 'anti'
                 ? `Anti-tribute 抗贡: ${r.tribute.reason}`
-                : r.tribute.transfers.map((t) => `${PLAYERS[t.from].name} → ${PLAYERS[t.to].name} ${t.kind === 'tribute' ? 'tribute 进贡' : 'return 还贡'} ${cardLabel(t.card)}`).join(' · '),
+                : r.tribute.transfers.map((t) => `${names[t.from]} → ${names[t.to]} ${t.kind === 'tribute' ? 'tribute 进贡' : 'return 还贡'} ${cardLabel(t.card)}`).join(' · '),
             )}
           </div>
         )}
-        {r.flip && <div className="tl-row tl-note">Flipped {cardLabel(r.flip.card)}: {PLAYERS[r.flip.seat].name} leads.</div>}
+        {r.flip && <div className="tl-row tl-note">Flipped {cardLabel(r.flip.card)}: {names[r.flip.seat]} leads.</div>}
         <div className="tl-row tl-trick">Trick 1</div>
         {r.log.map((e, i) => {
           const m = flagged.get(i);
@@ -78,25 +80,25 @@ export function ReviewScreen({ g, mistakes, onClose }: { g: GameState; mistakes:
           if (e.kind === 'play')
             return (
               <div key={i} className={`tl-row ${e.seat === 0 ? 'mine' : ''}`}>
-                <span className="tl-who">{PLAYERS[e.seat].name}</span> {tx(describeCombo(e.combo))} <span className="tl-cards">{e.combo.cards.map(cardLabel).join(' ')}</span> {mark}
+                <span className="tl-who">{names[e.seat]}</span> {tx(describeCombo(e.combo))} <span className="tl-cards">{e.combo.cards.map(cardLabel).join(' ')}</span> {mark}
               </div>
             );
           if (e.kind === 'pass')
             return (
               <div key={i} className={`tl-row pass ${e.seat === 0 ? 'mine' : ''}`}>
-                <span className="tl-who">{PLAYERS[e.seat].name}</span> pass {mark}
+                <span className="tl-who">{names[e.seat]}</span> pass {mark}
               </div>
             );
           if (e.kind === 'out')
             return (
               <div key={i} className="tl-row tl-note">
-                {PLAYERS[e.seat].name} is out ({['1st', '2nd', '3rd', 'last'][e.place - 1]})
+                {names[e.seat]} is out ({['1st', '2nd', '3rd', 'last'][e.place - 1]})
               </div>
             );
           trick++;
           return (
             <div key={i} className="tl-row tl-trick">
-              {tx(e.inherited ? `接风: ${PLAYERS[e.leader].name} inherits the lead · ` : `${PLAYERS[e.winner].name} wins the trick · `)} Trick {trick}
+              {tx(e.inherited ? `接风: ${names[e.leader]} inherits the lead · ` : `${names[e.winner]} wins the trick · `)} Trick {trick}
             </div>
           );
         })}

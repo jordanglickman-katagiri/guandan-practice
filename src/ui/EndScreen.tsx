@@ -1,6 +1,7 @@
 import { rankLabel } from '../engine/cards';
 import { partnerOf, teamOf } from '../engine/rules';
 import { Mascot, PLAYERS } from './Avatar';
+import { useNames } from './names';
 import { PLACES, T, TERMS, useTx } from './i18n';
 import { GameApi, HUMAN } from './useGame';
 
@@ -8,6 +9,7 @@ const ROLES = ['Me', 'Right opp.', 'Partner', 'Left opp.'];
 
 export function EndScreen({ game, onReview }: { game: GameApi; onReview?: () => void }) {
   const { g } = game;
+  const names = useNames();
   const tx = useTx();
   const { result, next } = g.result!;
   const won = result.winnerTeam === teamOf(HUMAN);
@@ -23,9 +25,9 @@ export function EndScreen({ game, onReview }: { game: GameApi; onReview?: () => 
   const f = result.finish;
   let preview: string;
   if (matchOver) preview = '';
-  else if (teamOf(f[0]) === teamOf(f[1])) preview = `Next hand: double tribute — ${PLAYERS[f[2]].name} and ${PLAYERS[f[3]].name} pay tribute (unless they hold both Big Jokers).`;
+  else if (teamOf(f[0]) === teamOf(f[1])) preview = `Next hand: double tribute — ${names[f[2]]} and ${names[f[3]]} pay tribute (unless they hold both Big Jokers).`;
   else if (partnerOf(f[3]) === f[0] && !g.rules.tributeFromPartner) preview = 'Next hand: no tribute (house rule).';
-  else preview = `Next hand: ${PLAYERS[f[3]].name} pays tribute to ${PLAYERS[f[0]].name} (unless their team holds both Big Jokers).`;
+  else preview = `Next hand: ${names[f[3]]} pays tribute to ${names[f[0]]} (unless their team holds both Big Jokers).`;
 
   return (
     <div className="overlay">
@@ -44,7 +46,7 @@ export function EndScreen({ game, onReview }: { game: GameApi; onReview?: () => 
                     {tx(`${PLACES[i].zh} ${PLACES[i].en}`)}
                   </span>
                 </td>
-                <td>{PLAYERS[s].name}</td>
+                <td>{names[s]}</td>
                 <td>{ROLES[s]}</td>
                 <td>{g.round.hands[s].length} left</td>
               </tr>

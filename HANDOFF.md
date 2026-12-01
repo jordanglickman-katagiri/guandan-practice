@@ -19,6 +19,18 @@ All 5 milestones from the build spec are complete, plus **Learner Mode** (user r
 - Tools: `scripts/diagnose.ts` (bot behaviour counts), `scripts/ab.ts` (A/B test vs an older version of src/).
 - UI soak tests (random human behaviour, undo, menus, tribute, A-level match end, Learner reloads): no errors.
 
+## Round 3 (user requests)
+- Cards: suit sits beside the rank in the corner so stacked columns show both.
+- Group button (2+ selected) → labelled column (tap label to ungroup); press-and-hold a column, then drag to reorder.
+- Enter = play / confirm tribute, Esc = clear selection.
+- ♫ button opens the user's Spotify playlist in the Spotify app (in-game Spotify playback isn't possible on iOS).
+- Online play (src/net): host's phone runs the game; friends join via `#room-CODE` link, pick seats, bots fill the rest.
+  PeerJS (WebRTC) with the public PeerJS signalling server; each phone gets only its own cards (`viewFor` = redact + rotate).
+  A disconnected friend is covered by a bot after 20 s and gets the seat back on reconnect; the host resumes its room after a reload.
+  Tested with 2 and 3 browser "phones" against a local signalling server (see tests/net.test.ts for the view logic).
+  To test locally: run a PeerJS server on 127.0.0.1:9000 path /myapp and set
+  localStorage `guandan.peerserver` = {"host":"127.0.0.1","port":9000,"path":"/myapp","secure":false}.
+
 ## How to resume in a new session
 1. Unzip the latest backup (or clone from GitHub once pushed).
 2. `npm install`, then `npm test` and `npm run dev`.
