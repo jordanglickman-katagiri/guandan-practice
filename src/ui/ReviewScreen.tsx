@@ -5,6 +5,7 @@ import { useNames } from './names';
 import { CardView } from './CardView';
 import { GameState, Mistake } from './useGame';
 import { useTx } from './i18n';
+import { displayOrder } from './Table';
 
 const ROLES = ['Me', 'Right opp.', 'Partner', 'Left opp.'];
 
@@ -80,7 +81,7 @@ export function ReviewScreen({ g, mistakes, onClose }: { g: GameState; mistakes:
           if (e.kind === 'play')
             return (
               <div key={i} className={`tl-row ${e.seat === 0 ? 'mine' : ''}`}>
-                <span className="tl-who">{names[e.seat]}</span> {tx(describeCombo(e.combo))} <span className="tl-cards">{e.combo.cards.map(cardLabel).join(' ')}</span> {mark}
+                <span className="tl-who">{names[e.seat]}</span> {tx(describeCombo(e.combo))} <span className="tl-cards">{displayOrder(e.combo, level).map(cardLabel).join(' ')}</span> {mark}
               </div>
             );
           if (e.kind === 'pass')

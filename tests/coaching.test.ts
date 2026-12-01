@@ -88,3 +88,21 @@ describe('English-only mode', () => {
     expect(stripZh("Pass so your partner’s lead passes to you (接风)")).toBe("Pass so your partner’s lead passes to you");
   });
 });
+
+import { displayOrder } from '../src/ui/Table';
+describe('played cards are shown in a natural order', () => {
+  const ranks = (spec: string, level = 2) => displayOrder(analyze(cards(spec), level)[0], level).map((c) => c.rank);
+  it('full house: triple then pair', () => {
+    expect(ranks('9C 4C 4H 9S 9D')).toEqual([9, 9, 9, 4, 4]);
+  });
+  it('straights low to high, Ace low in A-2-3-4-5', () => {
+    expect(ranks('9S 6D 8C 7S 10D', 9)).toEqual([6, 7, 8, 9, 10]);
+    expect(ranks('5S AD 3C 2S 4D', 9)).toEqual([14, 2, 3, 4, 5]);
+    expect(ranks('KS AD QC JS 10D', 9)).toEqual([10, 11, 12, 13, 14]);
+  });
+  it('a wild sits where its card would be', () => {
+    // Level 9: 9♥ is wild, standing for the 5.
+    const o = displayOrder(analyze(cards('3S 4D 9H 6C 7S'), 9)[0], 9);
+    expect(o.map((c) => `${c.rank}${c.suit}`)).toEqual(['3S', '4D', '9H', '6C', '7S']);
+  });
+});
