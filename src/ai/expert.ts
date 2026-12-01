@@ -9,7 +9,7 @@ import { Action, playAction } from '../engine/round';
 import { partnerOf, teamOf } from '../engine/rules';
 import { returnOptions, tributeOptions } from '../engine/tribute';
 import { PlayerView } from '../engine/view';
-import { Knowledge, anyBombPossible, isBoss, know } from './knowledge';
+import { Knowledge, anyBombPossible, handCanBeat, isBoss, know, shownCantBeat } from './knowledge';
 import { describeCombo } from './describe';
 import { Plan, planHand } from './plan';
 import { MatchCtx, RState, playout, step } from './rollout';
@@ -156,15 +156,24 @@ export function rankMoves(v: PlayerView, diff: Difficulty, k = know(v), extra?: 
             s += 4;
             reason = 'Count out: lead an unbeatable combo, keep going';
           }
-          if (nextIsOpp && k.passes.some((p) => p.seat === nextSeat && p.type === c.type)) {
-            s += 0.8;
-            reason = 'Next opponent has passed on this type before';
+          // Read the table: opponents who passed on this type (at this strength or lower) likely can't beat it.
+          const safeVs = oppSeats.filter((o) => shownCantBeat(k, o, c));
+          if (safeVs.length && !isBomb(c)) {
+            const strong = safeVs.filter((o) => shownCantBeat(k, o, c)!.strong).length;
+            s += 1.0 * safeVs.length + 0.8 * strong + (safeVs.length === oppSeats.length ? 1.0 : 0);
+            reason =
+              safeVs.length === oppSeats.length
+                ? 'Both opponents passed on this type before: they likely can’t beat it'
+                : `${safeVs.includes(nextSeat) ? 'Next' : 'The other'} opponent passed on this type before`;
           }
-          if (k.shown.get(partner)?.has(c.type) && partnerIn) s += 0.4;
-          // Don't hand the next opponent an easy finish.
-          if (nextIsOpp && counts[nextSeat] <= 4 && c.size <= counts[nextSeat] && !isBoss(c, k, level)) {
-            s -= c.size === counts[nextSeat] ? 6 : 2;
-            reason = `Careful: next opponent has ${counts[nextSeat]} cards`;
+          if (k.shown.get(partner)?.has(c.type) && partnerIn) s += 0.6; // partner's strong type
+          // Don't hand any nearly-out opponent an easy finish (they all get a turn in this trick).
+          for (const o of oppSeats) {
+            if (counts[o] <= 4 && c.size <= counts[o] && !isBoss(c, k, level) && !shownCantBeat(k, o, c)) {
+              const nextOne = o === nextSeat;
+              s -= c.size === counts[o] ? (nextOne ? 6 : 4) : nextOne ? 2 : 1.2;
+              reason = `Careful: ${nextOne ? 'next' : 'the other'} opponent has ${counts[o]} cards`;
+            }
           }
           // Stop the runner (double-win defence): don't lead what they can cheaply beat or finish with.
           if (runner !== undefined && counts[runner] <= 10 && !isBoss(c, k, level)) {
@@ -182,7 +191,7 @@ export function rankMoves(v: PlayerView, diff: Difficulty, k = know(v), extra?: 
             reason = 'Keep control with an unbeatable combo while the runner is low';
           }
           // Feed a partner who is close to going out.
-          if (partnerIn && counts[partner] <= 3 && c.size <= counts[partner] && keyNorm(c) < 0.5) {
+          if (partnerIn && counts[partner] <= 3 && c.size <= counts[partner] && keyNorm(c) < 0.5 && !shownCantBeat(k, partner, c)) {
             s += 3;
             reason = `Feed your partner (${counts[partner]} cards left)`;
           }
@@ -308,20 +317,14 @@ function sampleHands(v: PlayerView, k: Knowledge, rng: Rng): { hands: Card[][]; 
     }
     hands[pick].push(c);
   }
-  // Soft inference: a player who passed on a single/pair is a bit less likely to hold an easy beater.
+  // Inference: a player who passed on a type (or bombed over it) likely holds no beater of that type.
   let weight = 1;
-  for (const p of k.passes) {
-    if (p.type !== 'single' && p.type !== 'pair') continue;
-    const h = hands[p.seat];
-    if (!h.length) continue;
-    const byRank = new Map<number, number>();
-    for (const c of h) if (!isWild(c, level)) byRank.set(c.rank, (byRank.get(c.rank) ?? 0) + 1);
-    let could = false;
-    for (const [r, n] of byRank) {
-      const pw = r === 16 ? 17 : r === 15 ? 16 : r === level ? 15 : r;
-      if (pw > p.key && pw < 15 && n >= p.size && n < 4) could = true;
+  for (const [seat, m] of k.floors) {
+    if (seat === v.seat || !hands[seat].length) continue;
+    for (const [tk, f] of m) {
+      const [type, size] = tk.split(':');
+      if (handCanBeat(hands[seat], level, type, Number(size), f.key)) weight *= f.strong ? 0.3 : 0.6;
     }
-    if (could) weight *= 0.8;
   }
   return { hands, weight };
 }
@@ -330,6 +333,28 @@ export interface SearchResult {
   combo: Combo | null;
   values: { combo: Combo | null; value: number; reason: string }[];
   samples: number;
+  /** Per imagined deal: its weight and each candidate's result (same order as the moves). */
+  perSample: { w: number; vals: number[] }[];
+}
+
+/**
+ * Paired comparison of candidate j against candidate h over the same imagined deals:
+ * weighted mean advantage and its standard error.
+ */
+export function pairedAdvantage(r: SearchResult, j: number, h: number): { mean: number; se: number } {
+  let W = 0, W2 = 0, m = 0;
+  for (const x of r.perSample) {
+    W += x.w;
+    W2 += x.w * x.w;
+    m += x.w * (x.vals[j] - x.vals[h]);
+  }
+  if (!W) return { mean: 0, se: Infinity };
+  m /= W;
+  let v = 0;
+  for (const x of r.perSample) v += x.w * (x.vals[j] - x.vals[h] - m) ** 2;
+  v /= W;
+  const nEff = (W * W) / W2;
+  return { mean: m, se: Math.sqrt(v / Math.max(1, nEff - 1)) };
 }
 
 export function monteCarlo(v: PlayerView, k: Knowledge, moves: Move[], rng: Rng, budgetMs = 650, maxSamples = 150): SearchResult {
@@ -345,6 +370,7 @@ export function monteCarlo(v: PlayerView, k: Knowledge, moves: Move[], rng: Rng,
   const totals = moves.map(() => 0);
   let wsum = 0;
   let n = 0;
+  const perSample: SearchResult['perSample'] = [];
   const passes = derivePasses(v);
   while (n < maxSamples && Date.now() - t0 < budgetMs) {
     const smp = sampleHands(v, k, rng);
@@ -353,6 +379,7 @@ export function monteCarlo(v: PlayerView, k: Knowledge, moves: Move[], rng: Rng,
       continue;
     }
     const otherPlans = smp.hands.map((h, s) => (s === v.seat || !h.length ? [] : planHand(h, level).groups));
+    const vals: number[] = new Array(moves.length).fill(0);
     moves.forEach((m, i) => {
       const s: RState = {
         level,
@@ -367,14 +394,16 @@ export function monteCarlo(v: PlayerView, k: Knowledge, moves: Move[], rng: Rng,
       // (step() expects the full hand, so restore it for the first step.)
       s.hands[v.seat] = [...v.hand];
       s.plans[v.seat] = m.combo ? [m.combo, ...myAfter[i].plan] : [...myAfter[i].plan];
-      totals[i] += smp.weight * playoutFrom(s, v.seat, m.combo, ctx);
+      vals[i] = playoutFrom(s, v.seat, m.combo, ctx);
+      totals[i] += smp.weight * vals[i];
     });
+    perSample.push({ w: smp.weight, vals });
     wsum += smp.weight;
     n++;
   }
   const values = moves.map((m, i) => ({ combo: m.combo, value: wsum ? totals[i] / wsum : 0, reason: m.reason }));
   const best = values.reduce((a, b) => (b.value > a.value ? b : a));
-  return { combo: best.combo, values, samples: n };
+  return { combo: best.combo, values, samples: n, perSample };
 }
 
 function playoutFrom(s: RState, seat: number, combo: Combo | null, ctx: MatchCtx): number {
@@ -462,12 +491,21 @@ export function decide(v: PlayerView, diff: Difficulty, rng: Rng, budgetMs = 650
     const pass = moves.find((m) => !m.combo);
     const cands = pass && !top.includes(pass) ? [...top, pass] : top;
     const r = monteCarlo(v, k, cands, rng, budgetMs, maxSamples);
-    // Small randomness only among near-equal values.
-    // The heuristic acts as a prior: near-equal simulated values lean toward the principled move.
-    const heur = (c: Combo | null) => cands.find((m) => m.combo === c)!.score;
-    const total = (x: { combo: Combo | null; value: number }) => x.value + 0.05 * heur(x.combo);
-    const sorted = [...r.values].sort((a, b) => total(b) - total(a));
-    const pick = sorted.length > 1 && total(sorted[0]) - total(sorted[1]) < 0.02 && rng() < 0.3 ? sorted[1] : sorted[0];
+    // The expert rules' choice stands unless the simulation shows, with confidence, that another
+    // move is better (paired over the same imagined deals: > 2 standard errors and a real margin).
+    const h = cands.reduce((bi, m, i) => (m.score > cands[bi].score ? i : bi), 0);
+    let pi = h;
+    let bestAdv = 0;
+    cands.forEach((_, j) => {
+      if (j === h) return;
+      const a = pairedAdvantage(r, j, h);
+      if (a.mean > 0.08 && a.mean > 2 * a.se && a.mean > bestAdv) {
+        bestAdv = a.mean;
+        pi = j;
+      }
+    });
+    const pick = { combo: cands[pi].combo, reason: pi === h ? cands[h].reason : `${cands[pi].reason} (simulation: clearly better)` };
+    const sorted = [...r.values].sort((a, b) => b.value - a.value);
     const alternatives = sorted.map((x) => ({
       combo: x.combo,
       reason: x.reason,

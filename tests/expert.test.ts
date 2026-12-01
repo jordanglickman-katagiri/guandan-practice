@@ -136,6 +136,29 @@ describe('expert principles', () => {
   });
 });
 
+describe('reading the table', () => {
+  it('after a low full house goes unbeaten, leads another full house', () => {
+    // Level 9. I led 222+33; all three passed; the lead is mine again.
+    const fh = cards('2S 2D 2C 3S 3D');
+    const r = position({
+      mine: '5S 5D 5C 6S 6D 4H 8S 8D 10C JD QS KC',
+      counts: [20, 21, 20],
+      level: 9,
+      history: [
+        { kind: 'play', seat: 0, combo: analyze(fh, 9)[0] },
+        { kind: 'pass', seat: 1 },
+        { kind: 'pass', seat: 2 },
+        { kind: 'pass', seat: 3 },
+        { kind: 'trickEnd', winner: 0, leader: 0, inherited: false },
+      ],
+    });
+    const v = view(r);
+    const d = decide(v, 'strong', makeRng(7));
+    expect(d.combo?.type).toBe('fullHouse');
+    expect(d.reason).toMatch(/can.t beat|passed on this type/);
+  });
+});
+
 describe('double-win defence', () => {
   it('when an opponent is out first, avoids leading a low single the runner can beat', () => {
     // Right opp (seat 1) finished 1st; left opp (seat 3) is the runner with 3 cards.

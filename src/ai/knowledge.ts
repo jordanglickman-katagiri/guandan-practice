@@ -14,6 +14,16 @@ export interface PassRead {
   key: number;
 }
 
+/**
+ * A "floor": the player passed on (or bombed over) this combo type at this key, so they very
+ * likely hold nothing of that type above it. Strong = passed late in the hand or on a low combo.
+ */
+export interface Floor {
+  key: number;
+  strong: boolean;
+}
+export const typeKey = (c: { type: string; size: number }) => `${c.type}:${c.size}`;
+
 export interface Knowledge {
   seat: number;
   partner: number;
@@ -32,6 +42,8 @@ export interface Knowledge {
   shown: Map<number, Set<string>>;
   /** Consecutive passes on the current trick. */
   passesInRow: number;
+  /** seat → combo type → floor (see Floor). */
+  floors: Map<number, Map<string, Floor>>;
 }
 
 export function know(v: PlayerView): Knowledge {
@@ -60,17 +72,46 @@ export function know(v: PlayerView): Knowledge {
   // Passes: who passed while an opponent held the trick (a mild sign of weakness in that type).
   const passes: PassRead[] = [];
   const shown = new Map<number, Set<string>>();
+  const floors = new Map<number, Map<string, Floor>>();
+  const running = [27, 27, 27, 27];
+  for (const t of v.tributeMoves) {
+    running[t.from] -= 1;
+    running[t.to] += 1;
+  }
+  const setFloor = (seat: number, c: Combo, strong: boolean) => {
+    if (!floors.has(seat)) floors.set(seat, new Map());
+    const m = floors.get(seat)!;
+    const tk = typeKey(c);
+    const cur = m.get(tk);
+    if (!cur || c.key < cur.key) m.set(tk, { key: c.key, strong: strong || (cur?.strong ?? false) });
+    else if (strong && c.key === cur.key) cur.strong = true;
+  };
   let top: { seat: number; combo: Combo } | null = null;
   let passesInRow = 0;
   for (const e of v.log) {
     if (e.kind === 'play') {
+      if (!isBombType(e.combo.type)) {
+        // Playing a type above your earlier floor shows you were holding back: cancel it.
+        const f = floors.get(e.seat)?.get(typeKey(e.combo));
+        if (f && e.combo.key > f.key) floors.get(e.seat)!.delete(typeKey(e.combo));
+      } else if (top && !isBombType(top.combo.type) && teamOf(top.seat) !== teamOf(e.seat)) {
+        // Answering with a bomb instead of the same type: likely no beater of that type.
+        setFloor(e.seat, top.combo, true);
+      }
+      running[e.seat] -= e.combo.size;
       top = { seat: e.seat, combo: e.combo };
       passesInRow = 0;
       if (!shown.has(e.seat)) shown.set(e.seat, new Set());
       shown.get(e.seat)!.add(e.combo.type);
     } else if (e.kind === 'pass') {
       passesInRow++;
-      if (top && teamOf(top.seat) !== teamOf(e.seat)) passes.push({ seat: e.seat, type: top.combo.type, size: top.combo.size, key: top.combo.key });
+      if (top && teamOf(top.seat) !== teamOf(e.seat)) {
+        passes.push({ seat: e.seat, type: top.combo.type, size: top.combo.size, key: top.combo.key });
+        if (!isBombType(top.combo.type)) {
+          const low = top.combo.type === 'straight' || top.combo.type === 'consecutivePairs' || top.combo.type === 'steelPlate' ? top.combo.key <= 7 : top.combo.key <= 10;
+          setFloor(e.seat, top.combo, running[e.seat] <= 16 || low);
+        }
+      }
     } else if (e.kind === 'trickEnd') {
       top = null;
       passesInRow = 0;
@@ -87,7 +128,57 @@ export function know(v: PlayerView): Knowledge {
     passes,
     shown,
     passesInRow,
+    floors,
   };
+}
+
+const isBombType = (t: string) => t === 'bomb' || t === 'straightFlush' || t === 'jokerBomb';
+
+/** Has this player shown they can't beat a combo of this type at this strength? */
+export function shownCantBeat(k: Knowledge, seat: number, c: Combo): Floor | null {
+  const f = k.floors.get(seat)?.get(typeKey(c));
+  return f && c.key >= f.key ? f : null;
+}
+
+/** Can this specific hand beat a combo of (type, size, key) without a bomb? (cheap count check) */
+export function handCanBeat(hand: readonly Card[], level: number, type: string, size: number, key: number): boolean {
+  const byRank = new Array(17).fill(0);
+  let w = 0;
+  for (const c of hand) {
+    if (isWild(c, level)) w++;
+    else byRank[c.rank]++;
+  }
+  const pw = (r: number) => (r === 16 ? 17 : r === 15 ? 16 : r === level ? 15 : r);
+  const group = (n: number, jokers: boolean) => {
+    for (let r = 2; r <= 16; r++) {
+      if (pw(r) <= key) continue;
+      const isJ = r >= 15;
+      if (isJ && !jokers) continue;
+      const have = byRank[r] + (isJ ? 0 : w);
+      // Don't count breaking a natural bomb as "can beat".
+      if (have >= n && byRank[r] > 0 && byRank[r] < 4) return true;
+      if (r === level && byRank[r] === 0 && w >= n) return true;
+    }
+    return false;
+  };
+  const seq = (len: number, each: number, max: number) => {
+    for (let st = key + 1; st <= max; st++) {
+      let miss = 0;
+      for (let i = 0; i < len; i++) miss += Math.max(0, each - byRank[st + i === 1 ? 14 : st + i]);
+      if (miss <= w) return true;
+    }
+    return false;
+  };
+  switch (type) {
+    case 'single': return group(1, true);
+    case 'pair': return group(2, true);
+    case 'triple':
+    case 'fullHouse': return group(3, false);
+    case 'straight': return size === 5 && seq(5, 1, 10);
+    case 'consecutivePairs': return seq(3, 2, 12);
+    case 'steelPlate': return seq(2, 3, 13);
+    default: return false;
+  }
 }
 
 /** Count of unseen natural cards by rank, plus unseen wilds. */
