@@ -129,6 +129,22 @@ export function Menu({
               </select>
             </div>
             <div className="set-row">
+              Opponents:
+              <select value={settings.difficulty} onChange={(e) => setSettings({ ...settings, difficulty: e.target.value as Settings['difficulty'] })}>
+                <option value="casual">Casual</option>
+                <option value="strong">Strong</option>
+                <option value="expert">Expert</option>
+              </select>
+            </div>
+            <div className="set-row">
+              Partner:
+              <select value={settings.partnerDifficulty} onChange={(e) => setSettings({ ...settings, partnerDifficulty: e.target.value as Settings['partnerDifficulty'] })}>
+                <option value="casual">Casual</option>
+                <option value="strong">Strong</option>
+                <option value="expert">Expert</option>
+              </select>
+            </div>
+            <div className="set-row">
               Bot speed:
               <select value={settings.botSpeed} onChange={(e) => setSettings({ ...settings, botSpeed: e.target.value as Settings['botSpeed'] })}>
                 <option value="slow">Slow</option>

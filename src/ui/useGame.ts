@@ -8,7 +8,9 @@ import { HandResult, MatchState, newMatch, settleHand } from '../engine/match';
 import { RoundState, applyAction, giveReturn, giveTribute, playAction, startRound } from '../engine/round';
 import { Rules } from '../engine/rules';
 import { makeView } from '../engine/view';
-import { Bot, simpleBot } from '../ai/simpleBot';
+import { simpleBot } from '../ai/simpleBot';
+import { chooseReturn, chooseTribute } from '../ai/expert';
+import { askBot } from '../ai/client';
 import { Settings } from './settings';
 
 export const HUMAN = 0;
@@ -65,7 +67,6 @@ export function actor(r: RoundState): number | null {
   return null;
 }
 
-const BOTS: Bot[] = [simpleBot, simpleBot, simpleBot, simpleBot];
 
 function finish(g: GameState): GameState {
   if (g.round.phase !== 'over' || g.result) return g;
@@ -91,23 +92,48 @@ export function useGame(settings: Settings) {
     if (who === null || who === HUMAN || g.result) return;
     const speed = { slow: 1.6, normal: 1, fast: 0.45 }[settings.botSpeed];
     const rng = rngRef.current;
-    let base = r.phase === 'play' ? 600 + rng() * 900 : 500;
-    if (r.lastPlay && isBomb(r.lastPlay.combo)) base += 400;
-    const wait = Math.max(0, holdUntil - Date.now()) + base * speed;
-    const t = setTimeout(() => {
+    const diff = who === 2 ? settings.partnerDifficulty : settings.difficulty;
+    let cancelled = false;
+    const holdWait = Math.max(0, holdUntil - Date.now());
+    let inner: ReturnType<typeof setTimeout> | undefined;
+    const apply = (fn: (prev: GameState) => RoundState) =>
       setG((prev) => {
-        if (prev !== g) return prev;
-        const bot = BOTS[who];
-        const view = makeView(prev.round, prev.match, prev.rules, who);
-        let round: RoundState;
-        if (prev.round.phase === 'tribute') round = giveTribute(prev.round, who, bot.tribute(view, rng));
-        else if (prev.round.phase === 'return') round = giveReturn(prev.round, who, bot.giveBack(view, rng));
-        else round = applyAction(prev.round, who, bot.play(view, rng));
-        return finish({ ...prev, round });
+        if (prev !== g || cancelled) return prev;
+        try {
+          return finish({ ...prev, round: fn(prev) });
+        } catch (e) {
+          console.error('Bot move rejected', e);
+          return prev;
+        }
       });
-    }, wait);
-    return () => clearTimeout(t);
-  }, [g, holdUntil, settings.botSpeed]);
+    const t = setTimeout(async () => {
+      const view = makeView(r, g.match, g.rules, who);
+      if (r.phase === 'tribute' || r.phase === 'return') {
+        const id = r.phase === 'tribute'
+          ? diff === 'casual' ? simpleBot.tribute(view, rng) : chooseTribute(view)
+          : diff === 'casual' ? simpleBot.giveBack(view, rng) : chooseReturn(view);
+        apply((prev) => (r.phase === 'tribute' ? giveTribute(prev.round, who, id) : giveReturn(prev.round, who, id)));
+        return;
+      }
+      const start = Date.now();
+      const ans = await askBot(view, diff, Math.floor(rng() * 2 ** 31));
+      if (cancelled) return;
+      // Human-like thinking time: 0.6–2.5 s, longer for bombs and searched decisions.
+      let think = 600 + rng() * 800;
+      if (ans.searched) think += 400;
+      if (ans.combo && isBomb(ans.combo)) think += 700;
+      if (r.lastPlay && isBomb(r.lastPlay.combo)) think += 300;
+      think = Math.min(2500, think) * speed;
+      inner = setTimeout(() => {
+        apply((prev) => applyAction(prev.round, who, ans.combo ? playAction(ans.combo) : { type: 'pass' }));
+      }, Math.max(0, think - (Date.now() - start)));
+    }, holdWait + (r.phase === 'play' ? 0 : 500 * speed));
+    return () => {
+      cancelled = true;
+      clearTimeout(t);
+      if (inner) clearTimeout(inner);
+    };
+  }, [g, holdUntil, settings.botSpeed, settings.difficulty, settings.partnerDifficulty]);
 
   /** Pause bots for a moment (animations). */
   const hold = useCallback((ms: number) => setHoldUntil((h) => Math.max(h, Date.now() + ms)), []);

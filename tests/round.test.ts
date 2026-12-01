@@ -7,6 +7,7 @@ import { DEFAULT_RULES } from '../src/engine/rules';
 import { makeView } from '../src/engine/view';
 import { botStep, playMatch } from '../src/ai/runner';
 import { simpleBot } from '../src/ai/simpleBot';
+import { makeBot } from '../src/ai/expert';
 import { cards } from './helpers';
 
 function round(hands: Card[][], turn: number, level = 2): RoundState {
@@ -146,7 +147,9 @@ describe('information rules (no cheating)', () => {
 describe('simulation', () => {
   it('2,000 bot hands (full matches with tribute) without crashes or illegal moves', () => {
     const rng = makeRng(2026);
-    const bots = [simpleBot, simpleBot, simpleBot, simpleBot];
+    const strong = makeBot('strong');
+    const casual = makeBot('casual');
+    const bots = [strong, casual, strong, casual];
     let hands = 0;
     let matches = 0;
     const kinds: Record<string, number> = {};

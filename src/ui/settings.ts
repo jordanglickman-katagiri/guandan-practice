@@ -1,5 +1,6 @@
 import { DEFAULT_RULES, Rules } from '../engine/rules';
 import { Lang } from './i18n';
+import type { Difficulty } from '../ai/expert';
 
 export interface Settings {
   lang: Lang;
@@ -8,6 +9,10 @@ export interface Settings {
   trackerEnabled: boolean;
   /** Turn timer in seconds (0 = off). */
   turnTimer: 0 | 15 | 30 | 45;
+  /** Opponents' difficulty. */
+  difficulty: Difficulty;
+  /** Partner's difficulty (can differ). */
+  partnerDifficulty: Difficulty;
   rules: Rules;
 }
 
@@ -17,6 +22,8 @@ export const DEFAULT_SETTINGS: Settings = {
   botSpeed: 'normal',
   trackerEnabled: true,
   turnTimer: 0,
+  difficulty: 'expert',
+  partnerDifficulty: 'expert',
   rules: DEFAULT_RULES,
 };
 

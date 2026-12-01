@@ -5,7 +5,7 @@ import { legalPlays, generatePlays } from '../engine/generate';
 import { GameEvent, RoundState } from '../engine/round';
 import { partnerOf } from '../engine/rules';
 import { returnOptions, tributeOptions } from '../engine/tribute';
-import { decompose } from '../ai/decompose';
+import { planHand, sortGroups } from '../ai/plan';
 import { Avatar, Mascot, PLAYERS } from './Avatar';
 import { CardBack, CardView } from './CardView';
 import { Hand, arrange, defaultColumns } from './Hand';
@@ -330,7 +330,7 @@ export function Table({ game, settings, setSettings }: { game: Game; settings: S
     setSelected(new Set());
   };
   const doAutoSort = () => {
-    setCustom(decompose(myHand, level).map((gr) => gr.cards.map((c) => c.id)));
+    setCustom(sortGroups(planHand(myHand, level).groups, level).map((gr) => gr.cards.map((c) => c.id)));
     setSelected(new Set());
   };
 

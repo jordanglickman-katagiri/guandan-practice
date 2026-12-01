@@ -1,0 +1,172 @@
+import { describe, expect, it } from 'vitest';
+import { Card, DECK, makeRng, shuffle } from '../src/engine/cards';
+import { analyze, isBomb } from '../src/engine/combos';
+import { newMatch } from '../src/engine/match';
+import { GameEvent, RoundState, startRound } from '../src/engine/round';
+import { DEFAULT_RULES } from '../src/engine/rules';
+import { makeView } from '../src/engine/view';
+import { decide, makeBot, rankMoves } from '../src/ai/expert';
+import { planHand } from '../src/ai/plan';
+import { cards } from './helpers';
+import { playMatch } from '../src/ai/runner';
+
+/**
+ * Build a mid-hand position: my hand (seat 0), other hands' sizes filled with
+ * random remaining cards, a current top play, and some history.
+ */
+function position(opts: {
+  mine: string;
+  counts: [number, number, number];
+  top?: { seat: number; spec: string };
+  level?: number;
+  finished?: number[];
+  history?: GameEvent[];
+}): RoundState {
+  const level = opts.level ?? 2;
+  const mine = cards(opts.mine);
+  const topCards = opts.top ? cards(opts.top.spec).map((c) => DECK.find((d) => d.rank === c.rank && d.suit === c.suit && !mine.some((m) => m.id === d.id))!) : [];
+  const used = new Set([...mine, ...topCards].map((c) => c.id));
+  const rest = shuffle(DECK.filter((c) => !used.has(c.id)), makeRng(4));
+  const hands: Card[][] = [mine, [], [], []];
+  let i = 0;
+  for (let s = 1; s <= 3; s++) {
+    hands[s] = rest.slice(i, i + opts.counts[s - 1]);
+    i += opts.counts[s - 1];
+  }
+  const log: GameEvent[] = [...(opts.history ?? [])];
+  // Pad the log with "played" cards so counts are derivable (27 each).
+  const pad = rest.slice(i);
+  let p = 0;
+  for (let s = 0; s < 4; s++) {
+    const n = 27 - hands[s].length - (opts.top?.seat === s ? topCards.length : 0);
+    for (let j = 0; j < n; j++) {
+      const c = pad[p++] ?? DECK[0];
+      log.push({ kind: 'play', seat: s, combo: analyze([c], level)[0] });
+    }
+  }
+  log.push({ kind: 'trickEnd', winner: 0, leader: 0, inherited: false });
+  let lastPlay = null;
+  if (opts.top) {
+    const combo = analyze(topCards, level).sort((a, b) => b.size - a.size)[0];
+    log.push({ kind: 'play', seat: opts.top.seat, combo });
+    lastPlay = { seat: opts.top.seat, combo };
+  }
+  return {
+    level, levelTeam: 0, phase: 'play', hands, dealt: hands, flip: null, tribute: null,
+    turn: 0, lastPlay, passesInRow: 0, finished: opts.finished ?? [], log,
+  };
+}
+const view = (r: RoundState) => makeView(r, newMatch(), DEFAULT_RULES, 0);
+
+describe('hand planning', () => {
+  it('keeps bombs and finds straights', () => {
+    const p = planHand(cards('3S 4D 5C 6S 7D 9S 9D 9C 9H KS KD'), 2);
+    expect(p.groups.some((g) => g.type === 'straight')).toBe(true);
+    expect(p.groups.some((g) => g.type === 'bomb' && g.rank === 9)).toBe(true);
+    expect(p.plays).toBe(3);
+  });
+
+  it('uses a wild to complete a straight instead of leaving it single', () => {
+    // Level 2: 2♥ is wild. 3-4-_-6-7 + wild = straight.
+    const p = planHand(cards('3S 4D 6C 7S 2H'), 2);
+    expect(p.plays).toBe(1);
+    expect(p.groups[0].type).toBe('straight');
+  });
+});
+
+describe('expert principles', () => {
+  it("doesn't beat partner's play in a normal position", () => {
+    const r = position({ mine: '5S 5D 9C 9D JS QH KD AS 3C 4C', counts: [14, 12, 14], top: { seat: 2, spec: '8S' } });
+    const d = decide(view(r), 'strong', makeRng(1));
+    expect(d.combo).toBeNull();
+  });
+
+  it('passes on partner’s last cards so the lead is inherited (接风)', () => {
+    // Right opponent and partner are out; left opponent already passed on partner's last card.
+    const r = position({
+      mine: '5S 5D 9C 9D JS QH KD AS',
+      counts: [0, 0, 14],
+      top: { seat: 2, spec: '8S' },
+      finished: [1, 2],
+    });
+    r.log.push({ kind: 'pass', seat: 3 });
+    r.passesInRow = 1;
+    expect(decide(view(r), 'expert', makeRng(1), 100).combo).toBeNull();
+  });
+
+  it('bombs an opponent who is about to go out', () => {
+    const r = position({ mine: '7S 7D 7C 7H 3S 4D 9C JD', counts: [2, 12, 13], top: { seat: 1, spec: 'AS AD' } });
+    const d = decide(view(r), 'expert', makeRng(2), 200);
+    expect(d.combo && isBomb(d.combo)).toBe(true);
+  });
+
+  it("doesn't bomb a cheap trick early when opponents have many cards", () => {
+    const r = position({
+      mine: '7S 7D 7C 7H 3S 4D 5C 9C JD QS KS 2S 6D 8D 10C 10D JS QD KD AD 3D 4S',
+      counts: [25, 24, 25],
+      top: { seat: 1, spec: 'AS' },
+    });
+    const d = decide(view(r), 'expert', makeRng(3), 200);
+    expect(d.combo === null || !isBomb(d.combo)).toBe(true);
+  });
+
+  it('uses the smallest sufficient bomb', () => {
+    const r = position({ mine: '7S 7D 7C 7H 9S 9D 9C 9H 9S 3D', counts: [3, 12, 13], top: { seat: 1, spec: 'AS AD AC' } });
+    const moves = rankMoves(view(r), 'strong');
+    const bombs = moves.filter((m) => m.combo && isBomb(m.combo));
+    expect(bombs[0].combo!.size).toBe(4);
+    expect(bombs[0].combo!.rank).toBe(7);
+  });
+
+  it('feeds a partner who has one card left', () => {
+    const r = position({ mine: '3S 9D 9C KS KD AS AD 6C 6D', counts: [12, 1, 13] });
+    const d = decide(view(r), 'strong', makeRng(5));
+    expect(d.combo?.type).toBe('single');
+    expect(d.combo!.key).toBeLessThan(9);
+  });
+
+  it('avoids leading a single when the next opponent has one card', () => {
+    const r = position({ mine: '3S 9D 9C KS KD 6C 6D 8S', counts: [1, 12, 13] });
+    const v = view(r);
+    const d = decide(v, 'strong', makeRng(6));
+    expect(d.combo?.type).not.toBe('single');
+  });
+});
+
+describe('expert never cheats', () => {
+  it('decision is identical when hidden hands are reshuffled', () => {
+    const match = newMatch();
+    const r = startRound(match, DEFAULT_RULES, makeRng(21));
+    const seat = r.turn;
+    const others = [0, 1, 2, 3].filter((s) => s !== seat);
+    const pool = shuffle(others.flatMap((s) => r.hands[s]), makeRng(8));
+    const r2: RoundState = { ...r, hands: [...r.hands] };
+    let i = 0;
+    for (const s of others) {
+      r2.hands[s] = pool.slice(i, i + r.hands[s].length);
+      i += r.hands[s].length;
+    }
+    const bot = makeBot('expert', 60);
+    const a = bot.play(makeView(r, match, DEFAULT_RULES, seat), makeRng(3));
+    const b = bot.play(makeView(r2, match, DEFAULT_RULES, seat), makeRng(3));
+    expect(b).toEqual(a);
+  });
+});
+
+describe('strength', () => {
+  it('Expert beats Casual clearly (seats swapped each match)', () => {
+    const expert = makeBot('expert', 40);
+    const casual = makeBot('casual');
+    let expertHands = 0;
+    let total = 0;
+    for (let m = 0; total < 60; m++) {
+      const team = m % 2;
+      const bots = [0, 1, 2, 3].map((s) => (s % 2 === team ? expert : casual));
+      const { results } = playMatch(DEFAULT_RULES, bots, makeRng(500 + m), 60 - total);
+      for (const r of results) if (r.winnerTeam === team) expertHands++;
+      total += results.length;
+    }
+    console.log(`Expert won ${expertHands}/${total} hands vs Casual`);
+    expect(expertHands / total).toBeGreaterThan(0.6);
+  });
+});
