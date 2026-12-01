@@ -20,6 +20,26 @@ export function T({ en, zh, py, inline }: { en: string; zh?: string; py?: string
   );
 }
 
+/** English-only mode: drop Chinese characters and tidy leftover punctuation. */
+export function stripZh(s: string): string {
+  return s
+    .replace(/[\u3000-\u303f\u4e00-\u9fff\uff08\uff09]+/g, '')
+    .replace(/\(\s*\)/g, '')
+    .replace(/\(A\)/g, '')
+    .replace(/\s+([.,:;)!])/g, '$1')
+    .replace(/(\s*·\s*)+$/g, '')
+    .replace(/^\s*·\s*/g, '')
+    .replace(/·\s*·/g, '·')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
+/** Returns a function that adapts any UI string to the language setting. */
+export function useTx() {
+  const lang = useContext(LangContext);
+  return (s: string) => (lang === 'english' ? stripZh(s) : s);
+}
+
 export const TERMS = {
   pass: { en: 'Pass', zh: '不出', py: 'bùchū' },
   passBubble: { en: 'Pass', zh: '过', py: 'guò' },

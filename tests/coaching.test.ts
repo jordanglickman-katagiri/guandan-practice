@@ -76,3 +76,15 @@ describe('explanations', () => {
     expect(scoreMove(v, bad)).toBeLessThan(d.alternatives[0].score);
   });
 });
+
+import { stripZh } from '../src/ui/i18n';
+describe('English-only mode', () => {
+  it('strips Chinese cleanly', () => {
+    expect(stripZh('pair of 9s 对子')).toBe('pair of 9s');
+    expect(stripZh('过 Pass')).toBe('Pass');
+    expect(stripZh('A must be played (A必打)')).toBe('A must be played');
+    expect(stripZh('Us 2 → 5 (+3 double win! 双上)')).toBe('Us 2 → 5 (+3 double win!)');
+    expect(stripZh('Learner Mode 学习模式')).toBe('Learner Mode');
+    expect(stripZh("Pass so your partner’s lead passes to you (接风)")).toBe("Pass so your partner’s lead passes to you");
+  });
+});

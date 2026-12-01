@@ -2,10 +2,22 @@
 
 ## Status
 All 5 milestones from the build spec are complete, plus **Learner Mode** (user request).
-- 82 automated tests pass (`npm test`, ~3 min including a 2,000-hand bot simulation).
+- 85 automated tests pass (`npm test`, ~3 min including a 2,000-hand bot simulation).
 - Test build (private claude.ai page): https://claude.ai/artifact/518oqCEzbwCgdJbAZtBgBZ
 - Code lives in git (branch `main`) in this folder. **Not yet on GitHub** (GitHub was never connected).
   Backups were sent as zip files in the chat (latest: `guandan-practice-milestone5.zip` / `guandan-practice-latest.zip`).
+
+## Round 2 improvements (after Milestone 5)
+- Expert AI: the search only considers moves the expert rules rate as plausible → early bombs 107→~4 per 60 hands,
+  overtaking partner 95→~1, bomb wars halved; spare bombs cheaper to use; stronger "stop the opponent at ≤3 cards".
+- Double-win defence: after an opponent finishes 1st, bots avoid low leads the remaining opponent ("runner") can use,
+  and take over partner's weak plays when the runner is next and low.
+- English-only mode now strips Chinese everywhere except the Rules page glossary.
+- Learner Mode saves progress (survives reload) and has per-team difficulty (e.g. Expert vs Casual).
+- Tests: no-cheat tests use a fixed search size (time-limited search made them flaky under CPU load) and now
+  also cover Monte Carlo positions.
+- Tools: `scripts/diagnose.ts` (bot behaviour counts), `scripts/ab.ts` (A/B test vs an older version of src/).
+- UI soak tests (random human behaviour, undo, menus, tribute, A-level match end, Learner reloads): no errors.
 
 ## How to resume in a new session
 1. Unzip the latest backup (or clone from GitHub once pushed).
@@ -30,7 +42,7 @@ See the list in the chat message of 2026-12-01, mirrored here:
 4. Coach thresholds are heuristic; "points" costs (when no search ran) are rough.
 5. Tribute cards are shown only to giver/receiver (many tables show them to everyone) — ask user.
 6. Custom Sort is "select cards → tap Sort", not drag-and-drop as the spec described.
-7. Learner Mode isn't saved across reloads; all four learner bots are Expert.
-8. English-only language setting still shows some Chinese (rules page, toasts, tags).
+7. (fixed) Learner Mode saving + difficulty.
+8. (fixed) English-only mode.
 9. Not tested on a physical iPhone (only emulated 844×390 and 844×330).
 10. Scenario drills (stretch goal) not built.

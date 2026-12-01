@@ -11,7 +11,7 @@ import { CardBack, CardView } from './CardView';
 import { Hand, arrange, defaultColumns } from './Hand';
 
 const NO_SELECTION = new Set<number>();
-import { COMBO_NAMES, PLACES, T, TERMS } from './i18n';
+import { COMBO_NAMES, PLACES, T, TERMS, useTx } from './i18n';
 import { GameApi, HUMAN, actor } from './useGame';
 import { describeCombo } from '../ai/describe';
 import { Settings } from './settings';
@@ -51,6 +51,7 @@ const hintOrder = (a: Combo, b: Combo) =>
   bombStrength(a) - bombStrength(b) || a.size - b.size || a.key - b.key;
 
 function PlayedCards({ combo, level }: { combo: Combo; level: number }) {
+  const tx = useTx();
   const name = COMBO_NAMES[combo.type];
   const wildNote = (c: Card) => {
     const w = combo.wilds.find((x) => x.cardId === c.id);
@@ -60,7 +61,7 @@ function PlayedCards({ combo, level }: { combo: Combo; level: number }) {
   return (
     <div className="played">
       <div className="combo-tag">
-        {name.zh} {name.en}
+        {tx(`${name.zh} ${name.en}`)}
         {combo.type === 'bomb' ? ` ${combo.size}` : ''}
       </div>
       <div className="played-cards">
@@ -88,6 +89,7 @@ export function Table({
   onLearner?: () => void;
 }) {
   const spectator = game.spectator;
+  const tx = useTx();
   const real = settings.realMatch && !spectator;
   const { g, error, setError } = game;
   const r: RoundState = g.round;
@@ -388,7 +390,7 @@ export function Table({
           {pl >= 0 && (
             <div className={`place-badge ${PLACES[pl].cls}`}>
               {pl < 2 && <Mascot place={pl + 1} />}
-              {PLACES[pl].zh}
+              {settings.lang === 'english' ? PLACES[pl].en : PLACES[pl].zh}
             </div>
           )}
           {exact && counts[s] > 0 && counts[s] <= 10 && s !== HUMAN && <div className="count-bubble">{counts[s]}</div>}
@@ -404,7 +406,7 @@ export function Table({
     return (
       <div className={`played-area pa-${pos}`} style={paStyle[pos]}>
         {a?.kind === 'play' && <PlayedCards combo={a.combo} level={level} />}
-        {a?.kind === 'pass' && <div className="pass-bubble">过 Pass</div>}
+        {a?.kind === 'pass' && <div className="pass-bubble">{tx('过 Pass')}</div>}
       </div>
     );
   };
@@ -452,7 +454,7 @@ export function Table({
               setSelected(new Set());
             }}
           >
-            {tributeMode ? 'Give 进贡' : 'Return 还贡'}
+            {tx(tributeMode ? 'Give 进贡' : 'Return 还贡')}
           </button>
           {timerEl}
         </div>
@@ -476,8 +478,12 @@ export function Table({
         {!real && (
           <button className="pill purple small" onClick={doExpert} title="Expert suggestion">
             Expert
-            <br />
-            <span className="zh">专家</span>
+            {settings.lang !== 'english' && (
+              <>
+                <br />
+                <span className="zh">专家</span>
+              </>
+            )}
           </button>
         )}
       </div>
@@ -501,7 +507,7 @@ export function Table({
 
       <div className="topleft">
         <div className="level-box">
-          <div className="lb-label">级牌 Level</div>
+          <div className="lb-label">{tx('级牌 Level')}</div>
           <div className="lb-rank">{rankLabel(level)}</div>
         </div>
         <div className="score-chip">
@@ -626,8 +632,8 @@ export function Table({
         </button>
       </div>
 
-      {error && <div className="toast">{error}</div>}
-      {notice && !error && <div className="toast notice">{notice}</div>}
+      {error && <div className="toast">{tx(error)}</div>}
+      {notice && !error && <div className="toast notice">{tx(notice)}</div>}
 
       {picker && (
         <div className="picker">
@@ -654,7 +660,7 @@ export function Table({
 
       {burst && (
         <div key={burst.key} className={`burst ${burst.big ? 'big' : ''}`}>
-          {burst.text}
+          {tx(burst.text)}
         </div>
       )}
 
@@ -678,13 +684,13 @@ export function Table({
           <button className="coach-x" onClick={game.dismissCoach} aria-label="Dismiss">
             ✕
           </button>
-          <div className="coach-title">Coach 教练</div>
+          <div className="coach-title">{tx('Coach 教练')}</div>
           <div>
-            Expert would play: <b>{game.coachCard.expert}</b>
+            Expert would play: <b>{tx(game.coachCard.expert)}</b>
           </div>
-          <div className="coach-why">{game.coachCard.reason}.</div>
+          <div className="coach-why">{tx(game.coachCard.reason)}.</div>
           <div className="coach-small">
-            You played {game.coachCard.mine}.{' '}
+            You played {tx(game.coachCard.mine)}.{' '}
             {game.coachCard.unit === 'levels' ? `Estimated cost ≈ ${game.coachCard.diff.toFixed(2)} levels.` : ''}
           </div>
         </div>

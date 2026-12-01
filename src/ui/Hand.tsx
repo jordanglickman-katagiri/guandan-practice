@@ -1,4 +1,5 @@
-import { useMemo, useRef } from 'react';
+import { useContext, useMemo, useRef } from 'react';
+import { LangContext } from './i18n';
 import { Card, cardPower, isWild, BIG_JOKER, SMALL_JOKER } from '../engine/cards';
 import { analyze } from '../engine/combos';
 import { CardView } from './CardView';
@@ -34,13 +35,13 @@ export function arrange(hand: Card[], level: number, custom: number[][] | null):
   return [...cols, ...defaultColumns(rest, level)];
 }
 
-function bombStamp(cards: Card[], level: number): string | null {
+function bombStamp(cards: Card[], level: number, english: boolean): string | null {
   if (cards.length < 4) return null;
   const a = analyze(cards, level);
-  if (a.some((c) => c.type === 'jokerBomb')) return '王炸';
-  if (a.some((c) => c.type === 'straightFlush')) return '同花顺';
+  if (a.some((c) => c.type === 'jokerBomb')) return english ? 'Jokers' : '王炸';
+  if (a.some((c) => c.type === 'straightFlush')) return english ? 'SF' : '同花顺';
   const b = a.find((c) => c.type === 'bomb');
-  return b ? `${b.size}炸` : null;
+  return b ? (english ? `${b.size}-bomb` : `${b.size}炸`) : null;
 }
 
 interface Props {
@@ -57,6 +58,7 @@ interface Props {
 }
 
 export function Hand({ columns, level, selected, onChange, allowed, width, height, cw, ch }: Props) {
+  const english = useContext(LangContext) === 'english';
   const drag = useRef<{ mode: boolean; seen: Set<number>; x: number; y: number; timer: number | null; sel: Set<number> } | null>(null);
   const colOf = useMemo(() => {
     const m = new Map<number, number>();
@@ -130,7 +132,7 @@ export function Hand({ columns, level, selected, onChange, allowed, width, heigh
       {columns.map((col, i) => {
         const avail = height - ch - lift - 6;
         const dy = col.length > 1 ? Math.min(ch * 0.36, avail / (col.length - 1)) : 0;
-        const stamp = bombStamp(col, level);
+        const stamp = bombStamp(col, level, english);
         const colH = ch + dy * (col.length - 1);
         const top0 = height - colH - 4;
         return (

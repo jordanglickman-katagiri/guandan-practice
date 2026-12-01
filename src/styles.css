@@ -494,3 +494,6 @@ button { font-family: inherit; cursor: pointer; }
 .table.learner .topright { right: calc(var(--reserve) + 8px); }
 .lp-empty { color: #555; font-size: 12px; }
 .lp-controls .pill.small { padding: 4px 8px; }
+
+.lp-diff { display: flex; gap: 8px; flex-wrap: wrap; font-size: 11px; margin: 6px 0 2px; padding-top: 6px; border-top: 1px solid #e3e8f0; }
+.lp-diff select { font-size: 11px; }

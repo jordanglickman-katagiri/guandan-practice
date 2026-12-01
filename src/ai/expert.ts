@@ -109,6 +109,8 @@ export function rankMoves(v: PlayerView, diff: Difficulty, k = know(v), extra?: 
   const partnerIn = !k.out[partner];
   const partnerOutFirst = v.finished[0] === partner;
   const oppOutFirst = v.finished.length > 0 && teamOf(v.finished[0]) !== teamOf(seat);
+  // The "runner": the remaining opponent after an opponent finished 1st (stop their double win).
+  const runner = oppOutFirst ? oppSeats.find((x) => !k.out[x]) : undefined;
   const smart = diff !== 'casual';
   const phase = hand.length > 15 ? 2.2 : hand.length > 8 ? 1.4 : 0.9;
   const bossCount = smart ? plan.groups.filter((g) => !isBomb(g) && isBoss(g, k, level)).length : 0;
@@ -161,6 +163,21 @@ export function rankMoves(v: PlayerView, diff: Difficulty, k = know(v), extra?: 
             s -= c.size === counts[nextSeat] ? 6 : 2;
             reason = `Careful: next opponent has ${counts[nextSeat]} cards`;
           }
+          // Stop the runner (double-win defence): don't lead what they can cheaply beat or finish with.
+          if (runner !== undefined && counts[runner] <= 10 && !isBoss(c, k, level)) {
+            const rc = counts[runner];
+            if (c.size <= rc) {
+              s -= (c.size === rc ? 4 : 1.5) + (1 - keyNorm(c)) * 4; // low leads are what the runner wants
+              reason = `Block the runner: ${rc} cards left, avoid easy combos`;
+            } else {
+              s += 1;
+              reason = `Lead a shape the runner (${rc} cards) can't follow`;
+            }
+          }
+          if (runner !== undefined && isBoss(c, k, level) && counts[runner] <= 10) {
+            s += 1.5;
+            reason = 'Keep control with an unbeatable combo while the runner is low';
+          }
           // Feed a partner who is close to going out.
           if (partnerIn && counts[partner] <= 3 && c.size <= counts[partner] && keyNorm(c) < 0.5) {
             s += 3;
@@ -175,7 +192,14 @@ export function rankMoves(v: PlayerView, diff: Difficulty, k = know(v), extra?: 
         s -= 5;
         reason = "Don't beat your partner";
         if (k.out[partner]) s -= 20; // 接风: let partner's last play stand
-        else if (smart && nextIsOpp && counts[nextSeat] <= 4 && !isBoss(top!.combo, k, level) && isBoss(c, k, level) && !bomb) {
+        else if (
+          smart &&
+          nextIsOpp &&
+          counts[nextSeat] <= (nextSeat === runner ? 7 : 4) &&
+          !isBoss(top!.combo, k, level) &&
+          (isBoss(c, k, level) || nextSeat === runner) &&
+          !bomb
+        ) {
           s += 6;
           reason = "Partner's play is too weak to hold: take over";
         } else if (smart && attacker && pa.plays <= 2 && !bomb) {
@@ -187,6 +211,7 @@ export function rankMoves(v: PlayerView, diff: Difficulty, k = know(v), extra?: 
         let urgency = 1.5;
         const tc = counts[topSeat];
         if (tc <= 6) urgency += 4;
+        if (tc <= 3) urgency += 3; // they are about to go out
         else if (tc <= 10) urgency += 1.5;
         if (topSeat === (seat + 3) % 4) urgency += 0.6; // pressure your 上家
         if (partnerOutFirst) urgency += 1.5; // must not finish last
@@ -201,7 +226,13 @@ export function rankMoves(v: PlayerView, diff: Difficulty, k = know(v), extra?: 
           } else if (tc <= 6) reason = `Bomb: opponent has only ${tc} cards`;
           else reason = 'Bomb is expensive here';
           if (top!.combo.size >= 5 && !isBomb(top!.combo) && tc <= 12) bc -= 1.5;
-          if (minOpp >= 18 && !partnerOutFirst) bc += 3; // don't bomb cheap early tricks
+          // Spare bombs are cheaper to use; your last bomb should be saved for defence.
+          const spare = plan.bombs - 1;
+          if (spare > 0) {
+            bc -= Math.min(3, 1.5 * spare);
+            if (reason === 'Bomb is expensive here') reason = `Use a spare bomb to take the lead (you hold ${plan.bombs})`;
+          }
+          if (minOpp >= 18 && !partnerOutFirst && spare <= 0) bc += 3; // don't bomb cheap early tricks
           if (isBomb(top!.combo) && tc > 8) bc += 2; // avoid bomb wars
           if (partnerIn && counts[partner] <= 5) bc -= 1;
           s -= bc;
@@ -403,7 +434,8 @@ function factsFor(v: PlayerView, k: Knowledge): string[] {
 }
 
 /** Full decision for the play phase. */
-export function decide(v: PlayerView, diff: Difficulty, rng: Rng, budgetMs = 650): Decision {
+/** maxSamples fixes the amount of search (for reproducible tests); otherwise it is time-limited. */
+export function decide(v: PlayerView, diff: Difficulty, rng: Rng, budgetMs = 650, maxSamples = 150): Decision {
   const k = know(v);
   const moves = rankMoves(v, diff, k);
   const facts = factsFor(v, k);
@@ -414,18 +446,20 @@ export function decide(v: PlayerView, diff: Difficulty, rng: Rng, budgetMs = 650
     return { combo: m.combo, reason: m.reason, searched: false, alternatives: alts(moves), facts };
   }
   const anyLow = [0, 1, 2, 3].some((s) => !k.out[s] && k.counts[s] <= 10);
-  const top = moves.slice(0, 4);
+  // Only moves an expert would seriously consider go to the search (no wild bombs or
+  // overtaking partner unless the rules already rate them close to best).
+  const top = moves.filter((m) => m.score >= moves[0].score - 3.5).slice(0, 4);
   const close = top.length > 1 && top[0].score - top[1].score < 1.2;
   const bombDecision = top.some((m) => m.combo && isBomb(m.combo));
   if (diff === 'expert' && moves[0].score < 100 && (anyLow || close || bombDecision)) {
     // Always include pass as an option when legal.
     const pass = moves.find((m) => !m.combo);
     const cands = pass && !top.includes(pass) ? [...top, pass] : top;
-    const r = monteCarlo(v, k, cands, rng, budgetMs);
+    const r = monteCarlo(v, k, cands, rng, budgetMs, maxSamples);
     // Small randomness only among near-equal values.
     // The heuristic acts as a prior: near-equal simulated values lean toward the principled move.
     const heur = (c: Combo | null) => cands.find((m) => m.combo === c)!.score;
-    const total = (x: { combo: Combo | null; value: number }) => x.value + 0.02 * heur(x.combo);
+    const total = (x: { combo: Combo | null; value: number }) => x.value + 0.05 * heur(x.combo);
     const sorted = [...r.values].sort((a, b) => total(b) - total(a));
     const pick = sorted.length > 1 && total(sorted[0]) - total(sorted[1]) < 0.02 && rng() < 0.3 ? sorted[1] : sorted[0];
     const alternatives = sorted.map((x) => ({
@@ -473,10 +507,10 @@ export function chooseReturn(v: PlayerView): number {
   return best.id;
 }
 
-export function makeBot(diff: Difficulty, budgetMs = 650): Bot {
+export function makeBot(diff: Difficulty, budgetMs = 650, maxSamples = 150): Bot {
   return {
     play(v, rng): Action {
-      const d = decide(v, diff, rng, budgetMs);
+      const d = decide(v, diff, rng, budgetMs, maxSamples);
       return d.combo ? playAction(d.combo) : { type: 'pass' };
     },
     tribute: (v) => chooseTribute(v),

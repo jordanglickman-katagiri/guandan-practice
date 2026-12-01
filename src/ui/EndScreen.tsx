@@ -1,13 +1,14 @@
 import { rankLabel } from '../engine/cards';
 import { partnerOf, teamOf } from '../engine/rules';
 import { Mascot, PLAYERS } from './Avatar';
-import { PLACES, T, TERMS } from './i18n';
+import { PLACES, T, TERMS, useTx } from './i18n';
 import { GameApi, HUMAN } from './useGame';
 
 const ROLES = ['Me', 'Right opp.', 'Partner', 'Left opp.'];
 
 export function EndScreen({ game, onReview }: { game: GameApi; onReview?: () => void }) {
   const { g } = game;
+  const tx = useTx();
   const { result, next } = g.result!;
   const won = result.winnerTeam === teamOf(HUMAN);
   const ours = teamOf(HUMAN);
@@ -40,7 +41,7 @@ export function EndScreen({ game, onReview }: { game: GameApi; onReview?: () => 
                 <td>
                   <span className={`place-badge inline ${PLACES[i].cls}`}>
                     {i < 2 && <Mascot place={i + 1} />}
-                    {PLACES[i].zh} {PLACES[i].en}
+                    {tx(`${PLACES[i].zh} ${PLACES[i].en}`)}
                   </span>
                 </td>
                 <td>{PLAYERS[s].name}</td>
@@ -52,8 +53,8 @@ export function EndScreen({ game, onReview }: { game: GameApi; onReview?: () => 
         </table>
         <div className="level-change">
           {result.levelsBefore[t] === result.levelsAfter[t] && result.levelsAfter[t] === 14
-            ? `${team} stay at A (${label})`
-            : `${team} ${before} → ${after} (+${result.gain} ${label})`}
+            ? tx(`${team} stay at A (${label})`)
+            : tx(`${team} ${before} → ${after} (+${result.gain} ${label})`)}
           {result.strikes.map((s, i) => (
             <div key={i} className="strike">
               {s.team === ours ? 'Us' : 'Them'}: A-level miss {s.count}/3{s.reset ? ' → back to 2!' : ''}
@@ -64,7 +65,7 @@ export function EndScreen({ game, onReview }: { game: GameApi; onReview?: () => 
         <div className="end-btns">
           {matchOver ? (
             <button className="pill yellow big" onClick={game.newGame}>
-              New match 新比赛
+              {tx('New match 新比赛')}
             </button>
           ) : (
             <button className="pill yellow big" onClick={game.nextHand}>
@@ -73,7 +74,7 @@ export function EndScreen({ game, onReview }: { game: GameApi; onReview?: () => 
           )}
           {onReview && (
             <button className="pill blue" onClick={onReview}>
-              Review hand 复盘
+              {tx('Review hand 复盘')}
             </button>
           )}
         </div>

@@ -133,6 +133,40 @@ describe('expert principles', () => {
   });
 });
 
+describe('double-win defence', () => {
+  it('when an opponent is out first, avoids leading a low single the runner can beat', () => {
+    // Right opp (seat 1) finished 1st; left opp (seat 3) is the runner with 3 cards.
+    const r = position({ mine: '3S 5D 5C 9S 9D JC JD QS KD AS', counts: [0, 12, 3], finished: [1] });
+    const d = decide(view(r), 'strong', makeRng(11));
+    const lowSingle = d.combo?.type === 'single' && d.combo.key < 12;
+    expect(lowSingle).toBe(false);
+  });
+});
+
+describe('expert never cheats (with search)', () => {
+  it('identical decisions across reshuffled hidden hands, including Monte Carlo positions', () => {
+    let searched = 0;
+    for (const seed of [31, 32, 33, 34, 35, 36]) {
+      // Low card counts force the Monte Carlo search to run.
+      const r = position({ mine: '3S 5D 5C 9S 9D JC KD AS', counts: [6, 9, 7], top: { seat: 1, spec: '7S' } });
+      const others = [1, 2, 3];
+      const pool = shuffle(others.flatMap((x) => r.hands[x]), makeRng(seed));
+      const r2: RoundState = { ...r, hands: [...r.hands] };
+      let i = 0;
+      for (const x of others) {
+        r2.hands[x] = pool.slice(i, i + r.hands[x].length);
+        i += r.hands[x].length;
+      }
+      const a = decide(view(r), 'expert', makeRng(seed), 1e9, 30);
+      const b = decide(view(r2), 'expert', makeRng(seed), 1e9, 30);
+      if (a.searched) searched++;
+      expect(b.combo?.cards.map((c) => c.id)).toEqual(a.combo?.cards.map((c) => c.id));
+      expect(b.alternatives.map((x) => x.value)).toEqual(a.alternatives.map((x) => x.value));
+    }
+    expect(searched).toBeGreaterThan(0);
+  });
+});
+
 describe('expert never cheats', () => {
   it('decision is identical when hidden hands are reshuffled', () => {
     const match = newMatch();
@@ -146,7 +180,8 @@ describe('expert never cheats', () => {
       r2.hands[s] = pool.slice(i, i + r.hands[s].length);
       i += r.hands[s].length;
     }
-    const bot = makeBot('expert', 60);
+    // Fixed amount of search (not time-limited) so CPU load can't change the result.
+    const bot = makeBot('expert', 1e9, 40);
     const a = bot.play(makeView(r, match, DEFAULT_RULES, seat), makeRng(3));
     const b = bot.play(makeView(r2, match, DEFAULT_RULES, seat), makeRng(3));
     expect(b).toEqual(a);

@@ -3,6 +3,7 @@ import { describeCombo } from '../ai/describe';
 import { PLAYERS } from './Avatar';
 import { CardView } from './CardView';
 import { GameState, Mistake } from './useGame';
+import { useTx } from './i18n';
 
 const ROLES = ['Me', 'Right opp.', 'Partner', 'Left opp.'];
 
@@ -11,6 +12,7 @@ function sorted(h: Card[], level: number) {
 }
 
 export function ReviewScreen({ g, mistakes, onClose }: { g: GameState; mistakes: Mistake[]; onClose: () => void }) {
+  const tx = useTx();
   const r = g.round;
   const level = r.level;
   const worst = [...mistakes].sort((a, b) => (b.unit === 'levels' ? b.diff * 4 : b.diff) - (a.unit === 'levels' ? a.diff * 4 : a.diff)).slice(0, 3);
@@ -19,7 +21,7 @@ export function ReviewScreen({ g, mistakes, onClose }: { g: GameState; mistakes:
   return (
     <div className="rules-page review">
       <div className="rp-head">
-        <h1>Hand review 复盘 · Hand {g.match.handNumber + 1}</h1>
+        <h1>{tx(`Hand review 复盘 · Hand ${g.match.handNumber + 1}`)}</h1>
         <button className="pill yellow small" onClick={onClose}>Close</button>
       </div>
 
@@ -29,9 +31,9 @@ export function ReviewScreen({ g, mistakes, onClose }: { g: GameState; mistakes:
         {worst.map((m, i) => (
           <div key={i} className="mistake">
             <div>
-              <b>{i + 1}.</b> You played <b>{m.mine}</b>; expert would play <b>{m.expert}</b>.
+              <b>{i + 1}.</b> You played <b>{tx(m.mine)}</b>; expert would play <b>{tx(m.expert)}</b>.
             </div>
-            <div className="m-why">{m.reason}.</div>
+            <div className="m-why">{tx(m.reason)}.</div>
             <div className="m-cost">
               Estimated cost: {m.unit === 'levels' ? `≈ ${m.diff.toFixed(2)} levels (simulated)` : `${m.diff.toFixed(1)} heuristic points`}
             </div>
@@ -61,9 +63,11 @@ export function ReviewScreen({ g, mistakes, onClose }: { g: GameState; mistakes:
         <h2>Timeline</h2>
         {r.tribute && r.tribute.kind !== 'none' && (
           <div className="tl-row tl-note">
-            {r.tribute.kind === 'anti'
-              ? `Anti-tribute 抗贡: ${r.tribute.reason}`
-              : r.tribute.transfers.map((t) => `${PLAYERS[t.from].name} → ${PLAYERS[t.to].name} ${t.kind === 'tribute' ? '进贡' : '还贡'} ${cardLabel(t.card)}`).join(' · ')}
+            {tx(
+              r.tribute.kind === 'anti'
+                ? `Anti-tribute 抗贡: ${r.tribute.reason}`
+                : r.tribute.transfers.map((t) => `${PLAYERS[t.from].name} → ${PLAYERS[t.to].name} ${t.kind === 'tribute' ? 'tribute 进贡' : 'return 还贡'} ${cardLabel(t.card)}`).join(' · '),
+            )}
           </div>
         )}
         {r.flip && <div className="tl-row tl-note">Flipped {cardLabel(r.flip.card)}: {PLAYERS[r.flip.seat].name} leads.</div>}
@@ -74,7 +78,7 @@ export function ReviewScreen({ g, mistakes, onClose }: { g: GameState; mistakes:
           if (e.kind === 'play')
             return (
               <div key={i} className={`tl-row ${e.seat === 0 ? 'mine' : ''}`}>
-                <span className="tl-who">{PLAYERS[e.seat].name}</span> {describeCombo(e.combo)} <span className="tl-cards">{e.combo.cards.map(cardLabel).join(' ')}</span> {mark}
+                <span className="tl-who">{PLAYERS[e.seat].name}</span> {tx(describeCombo(e.combo))} <span className="tl-cards">{e.combo.cards.map(cardLabel).join(' ')}</span> {mark}
               </div>
             );
           if (e.kind === 'pass')
@@ -92,7 +96,7 @@ export function ReviewScreen({ g, mistakes, onClose }: { g: GameState; mistakes:
           trick++;
           return (
             <div key={i} className="tl-row tl-trick">
-              {e.inherited ? `接风: ${PLAYERS[e.leader].name} inherits the lead · ` : `${PLAYERS[e.winner].name} wins the trick · `}Trick {trick}
+              {tx(e.inherited ? `接风: ${PLAYERS[e.leader].name} inherits the lead · ` : `${PLAYERS[e.winner].name} wins the trick · `)} Trick {trick}
             </div>
           );
         })}

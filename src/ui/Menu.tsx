@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Rules } from '../engine/rules';
 import { Settings } from './settings';
 import { GameApi } from './useGame';
+import { useTx } from './i18n';
 import { StatsPanel } from './StatsPanel';
 import { RulesPage } from './RulesPage';
 import { rankLabel } from '../engine/cards';
@@ -11,6 +12,7 @@ import { PLAYERS } from './Avatar';
 const SHORT = ['You', 'Right', 'Partner', 'Left'];
 
 function History({ game, onBack }: { game: GameApi; onBack: () => void }) {
+  const tx = useTx();
   const m = game.g.result?.next ?? game.g.match;
   const hist = [...m.history].reverse();
   return (
@@ -36,7 +38,7 @@ function History({ game, onBack }: { game: GameApi; onBack: () => void }) {
                 <td>{h.finish.map((s) => SHORT[s]).join(' › ')}</td>
                 <td>
                   {us ? 'Us' : 'Them'} +{h.gain}
-                  {h.gain === 3 ? ' 双上' : ''}
+                  {h.gain === 3 ? tx(' 双上') : ''}
                 </td>
                 <td>
                   {rankLabel(h.levelsAfter[0])}–{rankLabel(h.levelsAfter[1])}
@@ -61,11 +63,12 @@ function History({ game, onBack }: { game: GameApi; onBack: () => void }) {
 type Tab = 'main' | 'settings' | 'history' | 'stats' | 'rules';
 
 function Toggle({ label, help, value, onChange }: { label: string; help?: string; value: boolean; onChange: (v: boolean) => void }) {
+  const tx = useTx();
   return (
     <label className="toggle">
       <input type="checkbox" checked={value} onChange={(e) => onChange(e.target.checked)} />
       <span>
-        {label}
+        {tx(label)}
         {help && <small>{help}</small>}
       </span>
     </label>
@@ -86,6 +89,7 @@ export function Menu({
   onLearner?: () => void;
 }) {
   const [tab, setTab] = useState<Tab>('main');
+  const tx = useTx();
   const [confirmNew, setConfirmNew] = useState(false);
   const rule = (k: keyof Rules) => (v: boolean) => setSettings({ ...settings, rules: { ...settings.rules, [k]: v } });
 
@@ -103,10 +107,10 @@ export function Menu({
                 } else setConfirmNew(true);
               }}
             >
-              {confirmNew ? 'Tap again: the current match will be lost' : 'New Match 新比赛'}
+              {tx(confirmNew ? 'Tap again: the current match will be lost' : 'New Match 新比赛')}
             </button>
             <button className="menu-item" onClick={() => setTab('settings')}>
-              Settings 设置
+              {tx('Settings 设置')}
             </button>
             {onLearner && (
               <button
@@ -117,18 +121,18 @@ export function Menu({
                   onClose();
                 }}
               >
-                {game.spectator ? 'Exit Learner Mode' : 'Learner Mode 学习模式'}
+                {tx(game.spectator ? 'Exit Learner Mode' : 'Learner Mode 学习模式')}
                 <small>{settings.realMatch ? ' (off in Real match mode)' : game.spectator ? ' (back to your match)' : ' — watch 4 expert bots explain every move'}</small>
               </button>
             )}
             <button className="menu-item" onClick={() => setTab('rules')}>
-              Rules 规则
+              {tx('Rules 规则')}
             </button>
             <button className="menu-item" onClick={() => setTab('stats')}>
-              Stats 统计
+              {tx('Stats 统计')}
             </button>
             <button className="menu-item" onClick={() => setTab('history')}>
-              Hand History 牌局记录
+              {tx('Hand History 牌局记录')}
             </button>
             <button className="menu-item close" onClick={onClose}>
               Close
