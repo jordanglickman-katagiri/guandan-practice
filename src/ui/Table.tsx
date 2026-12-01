@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Card, DECK, SUITS, SUIT_SYMBOL, Suit, cardLabel, rankLabel } from '../engine/cards';
+import { Card, DECK, SUITS, SUIT_SYMBOL, Suit, cardLabel, cardPower, rankLabel } from '../engine/cards';
 import { Combo, analyze, beats, bombStrength, isBomb } from '../engine/combos';
 import { legalPlays, generatePlays } from '../engine/generate';
 import { GameEvent, RoundState } from '../engine/round';
@@ -16,6 +16,7 @@ import { HUMAN, actor, useGame } from './useGame';
 import { Settings } from './settings';
 import { EndScreen } from './EndScreen';
 import { Menu } from './Menu';
+import { Flight, FlyingCards } from './FlyingCards';
 
 type Game = ReturnType<typeof useGame>;
 
@@ -87,6 +88,7 @@ export function Table({ game, settings, setSettings }: { game: Game; settings: S
   const [trackerOpen, setTrackerOpen] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [flipVisible, setFlipVisible] = useState(true);
+  const [flights, setFlights] = useState<Flight[]>([]);
   useEffect(() => {
     setFlipVisible(true);
     const t = setTimeout(() => setFlipVisible(false), 2300);
@@ -197,7 +199,21 @@ export function Table({ game, settings, setSettings }: { game: Game; settings: S
         return `${PLAYERS[t.from].name} → ${PLAYERS[t.to].name}: ${verb}${visible ? ` ${cardLabel(t.card)}` : ''}`;
       });
       setNotice(lines.join(' · ') + (tr.tie && fresh[0]?.kind === 'tribute' ? ' (equal cards → given clockwise)' : ''));
+      const stamp = Date.now();
+      setFlights((fl) => [
+        ...fl,
+        ...fresh.map((t, i) => ({
+          id: `${stamp}-${i}`,
+          card: t.card,
+          from: t.from,
+          to: t.to,
+          faceUp: t.from === HUMAN || t.to === HUMAN,
+          delay: i * 350,
+        })),
+      ]);
+      game.hold(1300 + fresh.length * 350);
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [r.tribute]);
 
   const columns = useMemo(() => arrange(myHand, level, custom), [myHand, level, custom]);
@@ -224,6 +240,49 @@ export function Table({ game, settings, setSettings }: { game: Game; settings: S
   }, [myTurn, selCards, level, top]);
 
   const legal = useMemo(() => (myTurn ? legalPlays(myHand, level, top).sort(hintOrder) : []), [myTurn, myHand, level, top]);
+
+  // Turn timer (3.10): on timeout, pass if legal, otherwise lead the lowest single.
+  const deciding = myTurn || tributeMode || returnMode;
+  const decisionKey = `${g.match.handNumber}-${r.phase}-${r.turn}-${r.log.length}-${r.tribute?.transfers.length ?? 0}`;
+  const [deadline, setDeadline] = useState<number | null>(null);
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    setDeadline(deciding && settings.turnTimer ? Date.now() + settings.turnTimer * 1000 : null);
+  }, [decisionKey, deciding, settings.turnTimer]);
+  useEffect(() => {
+    if (deadline === null) return;
+    const t = setInterval(() => setNow(Date.now()), 250);
+    return () => clearInterval(t);
+  }, [deadline]);
+  const secondsLeft = deadline === null ? null : Math.max(0, Math.ceil((deadline - now) / 1000));
+  useEffect(() => {
+    if (deadline === null || now < deadline) return;
+    setDeadline(null);
+    setNotice('Time is up: played automatically');
+    if (tributeMode || returnMode) {
+      const opts = [...(allowed ?? [])].map((id) => myHand.find((c) => c.id === id)!);
+      opts.sort((a, b) => cardPower(a, level) - cardPower(b, level));
+      if (opts.length) (tributeMode ? game.tribute : game.giveBack)(opts[0].id);
+    } else if (myTurn) {
+      if (r.lastPlay) game.pass();
+      else {
+        const singles = legal.filter((c) => c.type === 'single');
+        if (singles.length) game.play(singles[0]);
+      }
+    }
+    setSelected(new Set());
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [now, deadline]);
+  const timerEl =
+    secondsLeft !== null ? (
+      <div className={`timer ${secondsLeft <= 5 ? 'low' : ''}`} aria-label="Turn timer">
+        <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden>
+          <circle cx="12" cy="13" r="8" fill="none" stroke="currentColor" strokeWidth="2.2" />
+          <path d="M12 9v4l3 2M5 4l3-2M19 4l-3-2" stroke="currentColor" strokeWidth="2" fill="none" strokeLinecap="round" />
+        </svg>
+        {secondsLeft}
+      </div>
+    ) : null;
 
   const doPlay = () => {
     if (!readings.length) {
@@ -358,6 +417,7 @@ export function Table({ game, settings, setSettings }: { game: Game; settings: S
           >
             {tributeMode ? 'Give 进贡' : 'Return 还贡'}
           </button>
+          {timerEl}
         </div>
       );
     }
@@ -367,6 +427,7 @@ export function Table({ game, settings, setSettings }: { game: Game; settings: S
         <button className="pill yellow" disabled={leading} onClick={() => game.pass()}>
           <T {...TERMS.pass} />
         </button>
+        {timerEl}
         <button className="pill blue" onClick={doHint}>
           <T {...TERMS.hint} />
         </button>
@@ -395,8 +456,10 @@ export function Table({ game, settings, setSettings }: { game: Game; settings: S
           <div className="lb-rank">{rankLabel(level)}</div>
         </div>
         <div className="score-chip">
-          <span className={levelTeam === 0 ? 'cur' : ''}>Us {rankLabel(g.match.levels[0])}</span> ·{' '}
+          <span className={levelTeam === 0 ? 'cur' : ''}>Us {rankLabel(g.match.levels[0])}</span>
+          {g.match.aStrikes[0] > 0 && <span className="strike-mark">A✗{g.match.aStrikes[0]}</span>} ·{' '}
           <span className={levelTeam === 1 ? 'cur' : ''}>Them {rankLabel(g.match.levels[1])}</span>
+          {g.match.aStrikes[1] > 0 && <span className="strike-mark">A✗{g.match.aStrikes[1]}</span>}
           <div className="hand-no">Hand {g.match.handNumber + 1}</div>
         </div>
       </div>
@@ -545,6 +608,8 @@ export function Table({ game, settings, setSettings }: { game: Game; settings: S
           {burst.text}
         </div>
       )}
+
+      <FlyingCards flights={flights} level={level} onDone={(id) => setFlights((fl) => fl.filter((f) => f.id !== id))} />
 
       {g.result && <EndScreen game={game} />}
       {menuOpen && <Menu game={game} settings={settings} setSettings={setSettings} onClose={() => setMenuOpen(false)} />}

@@ -6,6 +6,8 @@ export interface Settings {
   showPartnerHand: boolean;
   botSpeed: 'slow' | 'normal' | 'fast';
   trackerEnabled: boolean;
+  /** Turn timer in seconds (0 = off). */
+  turnTimer: 0 | 15 | 30 | 45;
   rules: Rules;
 }
 
@@ -14,6 +16,7 @@ export const DEFAULT_SETTINGS: Settings = {
   showPartnerHand: true,
   botSpeed: 'normal',
   trackerEnabled: true,
+  turnTimer: 0,
   rules: DEFAULT_RULES,
 };
 

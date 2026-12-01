@@ -2,8 +2,61 @@ import { useState } from 'react';
 import { Rules } from '../engine/rules';
 import { Settings } from './settings';
 import { useGame } from './useGame';
+import { rankLabel } from '../engine/cards';
+import { teamOf } from '../engine/rules';
+import { PLAYERS } from './Avatar';
 
-type Tab = 'main' | 'settings';
+const SHORT = ['You', 'Right', 'Partner', 'Left'];
+
+function History({ game, onBack }: { game: ReturnType<typeof useGame>; onBack: () => void }) {
+  const m = game.g.result?.next ?? game.g.match;
+  const hist = [...m.history].reverse();
+  return (
+    <div className="history">
+      <div className="hist-head">
+        Us <b>{rankLabel(m.levels[0])}</b> · Them <b>{rankLabel(m.levels[1])}</b>
+        {(m.aStrikes[0] > 0 || m.aStrikes[1] > 0) && (
+          <span className="strikes"> · A misses: Us {m.aStrikes[0]}/3, Them {m.aStrikes[1]}/3</span>
+        )}
+      </div>
+      {hist.length === 0 && <div className="hist-empty">No hands finished yet in this match.</div>}
+      <table className="hist-table">
+        <tbody>
+          {hist.map((h) => {
+            const us = h.winnerTeam === teamOf(0);
+            return (
+              <tr key={h.handNumber} className={us ? 'won' : 'lost'}>
+                <td>#{h.handNumber}</td>
+                <td>
+                  Lv {rankLabel(h.level)}
+                  {h.levelTeam !== null && <small> ({h.levelTeam === 0 ? 'ours' : 'theirs'})</small>}
+                </td>
+                <td>{h.finish.map((s) => SHORT[s]).join(' › ')}</td>
+                <td>
+                  {us ? 'Us' : 'Them'} +{h.gain}
+                  {h.gain === 3 ? ' 双上' : ''}
+                </td>
+                <td>
+                  {rankLabel(h.levelsAfter[0])}–{rankLabel(h.levelsAfter[1])}
+                  {h.matchWon !== null && ' 🏆'}
+                  {h.strikes.map((st, i) => (
+                    <small key={i}> A✗{st.count}{st.reset ? '→2' : ''}</small>
+                  ))}
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      <div className="hist-note">Order: 1st › 2nd › 3rd › last. Players: {PLAYERS.map((p, i) => `${SHORT[i]} = ${p.name}`).join(', ')}.</div>
+      <button className="menu-item close" onClick={onBack}>
+        Back
+      </button>
+    </div>
+  );
+}
+
+type Tab = 'main' | 'settings' | 'history';
 
 function Toggle({ label, help, value, onChange }: { label: string; help?: string; value: boolean; onChange: (v: boolean) => void }) {
   return (
@@ -57,14 +110,15 @@ export function Menu({
             <button className="menu-item" disabled>
               Stats 统计 <small>(Milestone 5)</small>
             </button>
-            <button className="menu-item" disabled>
-              Hand History 牌局记录 <small>(Milestone 3)</small>
+            <button className="menu-item" onClick={() => setTab('history')}>
+              Hand History 牌局记录
             </button>
             <button className="menu-item close" onClick={onClose}>
               Close
             </button>
           </>
         )}
+        {tab === 'history' && <History game={game} onBack={() => setTab('main')} />}
         {tab === 'settings' && (
           <div className="settings">
             <div className="set-row">
@@ -80,6 +134,15 @@ export function Menu({
                 <option value="slow">Slow</option>
                 <option value="normal">Normal</option>
                 <option value="fast">Fast</option>
+              </select>
+            </div>
+            <div className="set-row">
+              Turn timer:
+              <select value={settings.turnTimer} onChange={(e) => setSettings({ ...settings, turnTimer: Number(e.target.value) as Settings['turnTimer'] })}>
+                <option value={0}>Off</option>
+                <option value={15}>15 s</option>
+                <option value={30}>30 s</option>
+                <option value={45}>45 s</option>
               </select>
             </div>
             <Toggle label="Show partner's hand after I go out" value={settings.showPartnerHand} onChange={(v) => setSettings({ ...settings, showPartnerHand: v })} />

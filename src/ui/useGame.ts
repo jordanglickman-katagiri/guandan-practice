@@ -21,6 +21,31 @@ export interface GameState {
   rules: Rules;
 }
 
+const SAVE_KEY = 'guandan.game.v1';
+
+/** Restore an in-progress match (closing the tab doesn't lose it). */
+function loadGame(): GameState | null {
+  try {
+    const raw = localStorage.getItem(SAVE_KEY);
+    if (!raw) return null;
+    const g = JSON.parse(raw) as GameState;
+    if (!g?.match?.levels || !g?.round?.hands || g.round.hands.length !== 4) return null;
+    const total = g.round.hands.reduce((a, h) => a + h.length, 0);
+    if (total > 108) return null;
+    return g;
+  } catch {
+    return null;
+  }
+}
+
+function saveGame(g: GameState) {
+  try {
+    localStorage.setItem(SAVE_KEY, JSON.stringify(g));
+  } catch {
+    /* storage unavailable: the match just won't survive a reload */
+  }
+}
+
 function freshGame(rules: Rules, rng: Rng): GameState {
   const match = newMatch();
   return { match, round: startRound(match, rules, rng), result: null, rules };
@@ -50,7 +75,8 @@ function finish(g: GameState): GameState {
 
 export function useGame(settings: Settings) {
   const rngRef = useRef<Rng>(makeRng(Date.now() % 2 ** 31));
-  const [g, setG] = useState<GameState>(() => freshGame(settings.rules, rngRef.current));
+  const [g, setG] = useState<GameState>(() => loadGame() ?? freshGame(settings.rules, rngRef.current));
+  useEffect(() => saveGame(g), [g]);
   const [error, setError] = useState<string | null>(null);
   /** Pause bots briefly (e.g. while the first-lead flip is shown). */
   const [holdUntil, setHoldUntil] = useState(() => Date.now() + 2200);
@@ -82,6 +108,9 @@ export function useGame(settings: Settings) {
     }, wait);
     return () => clearTimeout(t);
   }, [g, holdUntil, settings.botSpeed]);
+
+  /** Pause bots for a moment (animations). */
+  const hold = useCallback((ms: number) => setHoldUntil((h) => Math.max(h, Date.now() + ms)), []);
 
   const guard = useCallback((fn: (prev: GameState) => GameState) => {
     setG((prev) => {
@@ -118,5 +147,5 @@ export function useGame(settings: Settings) {
     setError(null);
   }, []);
 
-  return { g, error, setError, play, pass, tribute, giveBack, nextHand, newGame };
+  return { g, error, setError, play, pass, tribute, giveBack, nextHand, newGame, hold };
 }
