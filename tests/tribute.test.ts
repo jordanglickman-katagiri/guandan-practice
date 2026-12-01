@@ -62,6 +62,17 @@ describe('single tribute', () => {
     expect(planTribute([0, 1, 2, 3], hands, DEFAULT_RULES)).toMatchObject({ kind: 'anti', leader: 0 });
   });
 
+  it('anti-tribute when the losing team holds one Big Joker each', () => {
+    // Finish 0,1,2,3: last = 3, partner of 3 = 1 (2nd place, losing team).
+    const hands = deal(['3S', 'BJ', '7S', 'BJ 9S']);
+    expect(planTribute([0, 1, 2, 3], hands, DEFAULT_RULES)).toMatchObject({ kind: 'anti', leader: 0 });
+  });
+
+  it('1st + 4th: the winner’s Big Joker does not count toward anti-tribute', () => {
+    const hands = deal(['BJ', '3S', 'BJ 9S', '7S']); // seat 2 is last, partner 0 is 1st
+    expect(planTribute([0, 1, 3, 2], hands, DEFAULT_RULES).kind).toBe('single');
+  });
+
   it('illegal tribute and return cards are rejected', () => {
     const hands = deal(['AS 3S', '4S', '7S', 'KS 6S']);
     const t = planTribute([0, 1, 2, 3], hands, DEFAULT_RULES);

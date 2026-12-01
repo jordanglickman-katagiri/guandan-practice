@@ -81,8 +81,15 @@ export function planTribute(lastFinish: number[], hands: Card[][], rules: Rules)
   if (partnerOf(last) === first && !rules.tributeFromPartner) {
     return { ...base, kind: 'none', reason: 'House rule: no tribute when last place is 1st place’s partner', leader: first };
   }
-  if (bigJokers(hands[last]) === 2) {
-    return { ...base, kind: 'anti', reason: 'Last place holds both Big Jokers', leader: first };
+  // Anti-tribute: the losing team (last place + their partner) controls both Big Jokers.
+  // In a 1st + 4th finish last place's partner is the winner, so only last place's hand counts.
+  const mate = partnerOf(last);
+  const mateCounts = mate !== first;
+  const own = bigJokers(hands[last]);
+  const team = own + (mateCounts ? bigJokers(hands[mate]) : 0);
+  if (team === 2) {
+    const reason = own === 2 ? 'Last place holds both Big Jokers' : 'The losing team holds one Big Joker each';
+    return { ...base, kind: 'anti', reason, leader: first };
   }
   return { ...base, kind: 'single', tributors: [last] };
 }

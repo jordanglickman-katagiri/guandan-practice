@@ -1,0 +1,534 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Card, DECK, SUITS, SUIT_SYMBOL, Suit, cardLabel, rankLabel, isWild, cardPower } from '../engine/cards';
+import { Combo, analyze, beats, bombStrength, isBomb } from '../engine/combos';
+import { legalPlays, generatePlays } from '../engine/generate';
+import { GameEvent, RoundState } from '../engine/round';
+import { partnerOf } from '../engine/rules';
+import { returnOptions, tributeOptions } from '../engine/tribute';
+import { decompose } from '../ai/decompose';
+import { Avatar, Mascot, PLAYERS } from './Avatar';
+import { CardBack, CardView } from './CardView';
+import { Hand, arrange } from './Hand';
+import { COMBO_NAMES, PLACES, T, TERMS } from './i18n';
+import { HUMAN, actor, useGame } from './useGame';
+import { Settings } from './settings';
+import { EndScreen } from './EndScreen';
+import { Menu } from './Menu';
+
+type Game = ReturnType<typeof useGame>;
+
+function useViewport() {
+  const [vp, setVp] = useState({ w: window.innerWidth, h: window.innerHeight });
+  useEffect(() => {
+    const on = () => setVp({ w: window.innerWidth, h: window.innerHeight });
+    window.addEventListener('resize', on);
+    window.addEventListener('orientationchange', on);
+    return () => {
+      window.removeEventListener('resize', on);
+      window.removeEventListener('orientationchange', on);
+    };
+  }, []);
+  return vp;
+}
+
+/** Each seat's latest action in the current trick. */
+function trickActions(log: GameEvent[]) {
+  const acts: Record<number, GameEvent | undefined> = {};
+  for (let i = log.length - 1; i >= 0; i--) {
+    const e = log[i];
+    if (e.kind === 'trickEnd') break;
+    if ((e.kind === 'play' || e.kind === 'pass') && !acts[e.seat]) acts[e.seat] = e;
+  }
+  return acts;
+}
+
+const hintOrder = (a: Combo, b: Combo) =>
+  bombStrength(a) - bombStrength(b) || a.size - b.size || a.key - b.key;
+
+function PlayedCards({ combo, level }: { combo: Combo; level: number }) {
+  const name = COMBO_NAMES[combo.type];
+  const wildNote = (c: Card) => {
+    const w = combo.wilds.find((x) => x.cardId === c.id);
+    if (!w || (w.rank === level && combo.type !== 'straightFlush')) return undefined;
+    return `★=${rankLabel(w.rank)}${w.suit ? SUIT_SYMBOL[w.suit] : ''}`;
+  };
+  return (
+    <div className="played">
+      <div className="combo-tag">
+        {name.zh} {name.en}
+        {combo.type === 'bomb' ? ` ${combo.size}` : ''}
+      </div>
+      <div className="played-cards">
+        {combo.cards.map((c) => (
+          <div className="played-card" key={c.id}>
+            <CardView card={c} level={level} small note={wildNote(c)} />
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export function Table({ game, settings, setSettings }: { game: Game; settings: Settings; setSettings: (s: Settings) => void }) {
+  const { g, error, setError } = game;
+  const r: RoundState = g.round;
+  const level = r.level;
+  const vp = useViewport();
+  const myHand = r.hands[HUMAN];
+  const [selected, setSelected] = useState<Set<number>>(new Set());
+  const [custom, setCustom] = useState<number[][] | null>(null);
+  const [picker, setPicker] = useState<Combo[] | null>(null);
+  const [hintIdx, setHintIdx] = useState(-1);
+  const [sfIdx, setSfIdx] = useState<Record<string, number>>({});
+  const [burst, setBurst] = useState<{ text: string; big: boolean; key: number } | null>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [trackerOpen, setTrackerOpen] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [flipVisible, setFlipVisible] = useState(true);
+  useEffect(() => {
+    setFlipVisible(true);
+    const t = setTimeout(() => setFlipVisible(false), 2300);
+    return () => clearTimeout(t);
+  }, [r.flip]);
+
+  // Sizes: cards scale with the viewport (iPhone landscape ≈ 844×390).
+  const cw = Math.round(Math.max(38, Math.min(72, vp.w / 17, vp.h / 6.4)));
+  const ch = Math.round(cw * 1.38);
+  const handH = Math.round(Math.min(vp.h * 0.42, ch * 2.6));
+  const handW = Math.min(vp.w - 2 * Math.max(84, cw * 1.6), cw * 22);
+
+  // Reset per-hand UI when a new hand starts.
+  const handKey = `${g.match.handNumber}`;
+  useEffect(() => {
+    setCustom(null);
+    setSelected(new Set());
+  }, [handKey]);
+
+  const who = actor(r);
+  const myTurn = r.phase === 'play' && who === HUMAN && !g.result;
+  const top = r.lastPlay?.combo ?? null;
+  const leading = myTurn && !r.lastPlay;
+
+  // Clear selection/hints when the turn changes.
+  useEffect(() => {
+    setHintIdx(-1);
+    setPicker(null);
+  }, [r.turn, r.log.length]);
+  useEffect(() => {
+    setSelected((s) => {
+      const ids = new Set(myHand.map((c) => c.id));
+      const n = new Set([...s].filter((id) => ids.has(id)));
+      return n.size === s.size ? s : n;
+    });
+  }, [myHand]);
+
+  // Bomb burst animation.
+  const lastLogLen = useRef(r.log.length);
+  useEffect(() => {
+    const fresh = r.log.slice(lastLogLen.current);
+    lastLogLen.current = r.log.length;
+    for (const e of fresh) {
+      if (e.kind === 'play' && isBomb(e.combo)) {
+        const big = e.combo.type !== 'bomb' || e.combo.size >= 6;
+        const text = e.combo.type === 'jokerBomb' ? '天王炸 JOKER BOMB!' : e.combo.type === 'straightFlush' ? '同花顺 STRAIGHT FLUSH!' : '炸弹 BOMB!';
+        setBurst({ text, big, key: Date.now() });
+      }
+      if (e.kind === 'trickEnd' && e.inherited) {
+        setNotice(`接风 Inherit the lead: ${PLAYERS[e.leader].name} leads`);
+      }
+    }
+  }, [r.log]);
+  useEffect(() => {
+    if (!burst) return;
+    const t = setTimeout(() => setBurst(null), 1300);
+    return () => clearTimeout(t);
+  }, [burst]);
+  useEffect(() => {
+    if (!notice) return;
+    const t = setTimeout(() => setNotice(null), 2600);
+    return () => clearTimeout(t);
+  }, [notice]);
+  useEffect(() => {
+    if (!error) return;
+    const t = setTimeout(() => setError(null), 2200);
+    return () => clearTimeout(t);
+  }, [error, setError]);
+
+  // Tribute notices.
+  const transfersShown = useRef(0);
+  useEffect(() => {
+    const tr = r.tribute;
+    if (!tr) {
+      transfersShown.current = 0;
+      return;
+    }
+    if (tr.kind === 'anti' && transfersShown.current === 0) {
+      setNotice(`抗贡 Anti-tribute! ${tr.reason}. ${PLAYERS[tr.leader!].name} leads.`);
+      transfersShown.current = -1;
+    }
+    if (tr.kind === 'none' && tr.reason && transfersShown.current === 0) {
+      setNotice(tr.reason);
+      transfersShown.current = -1;
+    }
+    if (tr.transfers.length > transfersShown.current && transfersShown.current >= 0) {
+      const fresh = tr.transfers.slice(transfersShown.current);
+      transfersShown.current = tr.transfers.length;
+      const lines = fresh.map((t) => {
+        const visible = t.from === HUMAN || t.to === HUMAN;
+        const verb = t.kind === 'tribute' ? '进贡 tribute' : '还贡 return';
+        return `${PLAYERS[t.from].name} → ${PLAYERS[t.to].name}: ${verb}${visible ? ` ${cardLabel(t.card)}` : ''}`;
+      });
+      setNotice(lines.join(' · ') + (tr.tie && fresh[0]?.kind === 'tribute' ? ' (equal cards → given clockwise)' : ''));
+    }
+  }, [r.tribute]);
+
+  const columns = useMemo(() => arrange(myHand, level, custom), [myHand, level, custom]);
+  const selCards = useMemo(() => myHand.filter((c) => selected.has(c.id)), [myHand, selected]);
+
+  // Tribute / return mode for the human.
+  const tributeMode = r.phase === 'tribute' && who === HUMAN;
+  const returnMode = r.phase === 'return' && who === HUMAN;
+  const allowed = useMemo(() => {
+    if (tributeMode) return new Set(tributeOptions(myHand, level).map((c) => c.id));
+    if (returnMode) return new Set(returnOptions(myHand, level).map((c) => c.id));
+    return null;
+  }, [tributeMode, returnMode, myHand, level]);
+  useEffect(() => {
+    // Forced tribute card: auto-select when there is no choice.
+    if (tributeMode && allowed && allowed.size === 1) setSelected(new Set(allowed));
+  }, [tributeMode, allowed]);
+
+  // Legal readings of the current selection.
+  const readings = useMemo(() => {
+    if (!myTurn || selCards.length === 0) return [];
+    const all = analyze(selCards, level);
+    return top ? all.filter((c) => beats(c, top)) : all;
+  }, [myTurn, selCards, level, top]);
+
+  const legal = useMemo(() => (myTurn ? legalPlays(myHand, level, top).sort(hintOrder) : []), [myTurn, myHand, level, top]);
+
+  const doPlay = () => {
+    if (!readings.length) {
+      const any = analyze(selCards, level).length > 0;
+      setError(any ? "Doesn't beat the last play" : 'Illegal combination');
+      return;
+    }
+    if (readings.length > 1) {
+      setPicker(readings);
+      return;
+    }
+    game.play(readings[0]);
+    setSelected(new Set());
+  };
+  const doHint = () => {
+    if (!legal.length) {
+      setError('No cards can beat this — tap Pass');
+      return;
+    }
+    const i = (hintIdx + 1) % legal.length;
+    setHintIdx(i);
+    setSelected(new Set(legal[i].cards.map((c) => c.id)));
+  };
+  const sfBySuit = useMemo(() => {
+    const m: Record<string, Combo[]> = {};
+    if (r.phase !== 'play') return m;
+    for (const p of generatePlays(myHand, level)) if (p.type === 'straightFlush') (m[p.suit!] ??= []).push(p);
+    return m;
+  }, [myHand, level, r.phase]);
+  const pickSF = (s: Suit) => {
+    const list = sfBySuit[s];
+    if (!list?.length) return;
+    const i = ((sfIdx[s] ?? -1) + 1) % list.length;
+    setSfIdx({ ...sfIdx, [s]: i });
+    setSelected(new Set(list[i].cards.map((c) => c.id)));
+  };
+  const doSort = () => {
+    if (selected.size === 0) {
+      setCustom(null);
+      setNotice('Hand reset to rank order');
+      return;
+    }
+    const cur = arrange(myHand, level, custom).map((col) => col.map((c) => c.id).filter((id) => !selected.has(id)));
+    setCustom([[...selected], ...cur.filter((c) => c.length)]);
+    setSelected(new Set());
+  };
+  const doAutoSort = () => {
+    setCustom(decompose(myHand, level).map((gr) => gr.cards.map((c) => c.id)));
+    setSelected(new Set());
+  };
+
+  const acts = trickActions(r.log);
+  const counts = r.hands.map((h) => h.length);
+  const countLabel = (s: number) => (settings.rules.realisticCounts && counts[s] > 10 ? '10+' : String(counts[s]));
+  const place = (s: number) => r.finished.indexOf(s);
+  const levelTeam = r.levelTeam ?? 0;
+
+  const seat = (s: number, pos: string) => {
+    const p = PLAYERS[s];
+    const pl = place(s);
+    const exact = !settings.rules.realisticCounts || counts[s] <= 10;
+    return (
+      <div className={`seat seat-${pos} ${who === s && !g.result ? 'turn' : ''}`}>
+        <div className="avatar" style={{ borderColor: p.frame }}>
+          <Avatar kind={p.avatar} />
+          {pl >= 0 && (
+            <div className={`place-badge ${PLACES[pl].cls}`}>
+              {pl < 2 && <Mascot place={pl + 1} />}
+              {PLACES[pl].zh}
+            </div>
+          )}
+          {exact && counts[s] > 0 && counts[s] <= 10 && s !== HUMAN && <div className="count-bubble">{counts[s]}</div>}
+        </div>
+        <div className="name-tag">{s === HUMAN ? `${p.name} · Lv ${rankLabel(g.match.levels[0])}` : p.name}</div>
+        {s !== HUMAN && counts[s] > 0 && <CardBack count={countLabel(s)} />}
+      </div>
+    );
+  };
+
+  const playedArea = (s: number, pos: string) => {
+    const a = acts[s];
+    return (
+      <div className={`played-area pa-${pos}`}>
+        {a?.kind === 'play' && <PlayedCards combo={a.combo} level={level} />}
+        {a?.kind === 'pass' && <div className="pass-bubble">过 Pass</div>}
+      </div>
+    );
+  };
+
+  // Partner's hand face up after I go out.
+  const showPartner = settings.showPartnerHand && place(HUMAN) >= 0 && r.phase === 'play' && r.hands[partnerOf(HUMAN)].length > 0;
+
+  // Card tracker: copies still unseen from my point of view.
+  const tracker = useMemo(() => {
+    const seen = new Map<string, number>();
+    const keyOf = (c: Card) => (c.rank === level ? 'L' : String(c.rank));
+    const add = (c: Card) => seen.set(keyOf(c), (seen.get(keyOf(c)) ?? 0) + 1);
+    myHand.forEach(add);
+    for (const e of r.log) if (e.kind === 'play') e.combo.cards.forEach(add);
+    // Cards I gave away in tribute are known to be in another hand: count as unseen.
+    const total = new Map<string, number>();
+    for (const c of DECK) total.set(keyOf(c), (total.get(keyOf(c)) ?? 0) + 1);
+    const ranks = ['16', '15', 'L', ...[14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2].filter((x) => x !== level).map(String)];
+    return ranks.map((k) => ({
+      label: k === '16' ? 'BJ' : k === '15' ? 'SJ' : k === 'L' ? `${rankLabel(level)}级` : rankLabel(Number(k)),
+      left: (total.get(k) ?? 0) - (seen.get(k) ?? 0),
+    }));
+  }, [myHand, r.log, level]);
+
+  const humanControls = () => {
+    if (g.result) return null;
+    if (tributeMode || returnMode) {
+      const sel = selCards.length === 1 && allowed?.has(selCards[0].id);
+      return (
+        <div className="controls">
+          <div className="phase-note">
+            {tributeMode ? (
+              <T inline {...TERMS.tribute} />
+            ) : (
+              <T inline {...TERMS.returnT} />
+            )}
+            : {tributeMode ? 'give your highest card' : 'give back one card of 10 or lower'}
+          </div>
+          <button
+            className="pill green"
+            disabled={!sel}
+            onClick={() => {
+              if (!sel) return;
+              (tributeMode ? game.tribute : game.giveBack)(selCards[0].id);
+              setSelected(new Set());
+            }}
+          >
+            {tributeMode ? 'Give 进贡' : 'Return 还贡'}
+          </button>
+        </div>
+      );
+    }
+    if (!myTurn) return null;
+    return (
+      <div className="controls">
+        <button className="pill yellow" disabled={leading} onClick={() => game.pass()}>
+          <T {...TERMS.pass} />
+        </button>
+        <button className="pill blue" onClick={doHint}>
+          <T {...TERMS.hint} />
+        </button>
+        <button className={`pill green ${readings.length ? '' : 'off'}`} onClick={doPlay}>
+          <T {...TERMS.play} />
+        </button>
+      </div>
+    );
+  };
+
+  const flipShown = r.flip && r.log.length === 0 && flipVisible;
+
+  return (
+    <div className="table" style={{ ['--cw' as string]: `${cw}px`, ['--ch' as string]: `${ch}px` }}>
+      <div className="rim" />
+      <div className="watermark">
+        <div>Guan Dan Practice</div>
+        <div className="wm-sub">
+          Level {rankLabel(level)} · {settings.rules.aMustBePlayed ? 'A must be played' : 'A optional'}
+        </div>
+      </div>
+
+      <div className="topleft">
+        <div className="level-box">
+          <div className="lb-label">级牌 Level</div>
+          <div className="lb-rank">{rankLabel(level)}</div>
+        </div>
+        <div className="score-chip">
+          <span className={levelTeam === 0 ? 'cur' : ''}>Us {rankLabel(g.match.levels[0])}</span> ·{' '}
+          <span className={levelTeam === 1 ? 'cur' : ''}>Them {rankLabel(g.match.levels[1])}</span>
+          <div className="hand-no">Hand {g.match.handNumber + 1}</div>
+        </div>
+      </div>
+
+      <div className="topright">
+        {settings.trackerEnabled && (
+          <button className="icon-btn" onClick={() => setTrackerOpen((o) => !o)} title="Card tracker 记牌器">
+            <svg viewBox="0 0 24 24" width="22" height="22">
+              <rect x="4" y="4" width="13" height="17" rx="2" fill="#fff" stroke="#333" strokeWidth="1.5" />
+              <rect x="7" y="2.5" width="7" height="3" rx="1" fill="#f2b233" stroke="#333" />
+              <path d="M7 10h7M7 13h7M7 16h4" stroke="#555" strokeWidth="1.3" />
+              <path d="M15 19 L21 8 L23 9 L17 20 Z" fill="#f08c00" stroke="#333" strokeWidth="0.8" />
+            </svg>
+          </button>
+        )}
+        <button className="icon-btn round" onClick={() => setMenuOpen(true)}>
+          ≡
+        </button>
+      </div>
+
+      {trackerOpen && settings.trackerEnabled && (
+        <div className="tracker" onClick={() => setTrackerOpen(false)}>
+          <div className="tracker-title">
+            <T inline {...TERMS.tracker} /> — unseen copies
+          </div>
+          <div className="tracker-grid">
+            {tracker.map((t) => (
+              <div key={t.label} className={`tr-cell ${t.left === 0 ? 'zero' : ''}`}>
+                <div className="tr-rank">{t.label}</div>
+                <div className="tr-n">{t.left}</div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {seat(2, 'top')}
+      {seat(3, 'left')}
+      {seat(1, 'right')}
+      {seat(0, 'me')}
+      {playedArea(2, 'top')}
+      {playedArea(3, 'left')}
+      {playedArea(1, 'right')}
+      {playedArea(0, 'me')}
+
+      {showPartner && (
+        <div className="partner-hand">
+          <div className="ph-title">
+            <T inline {...TERMS.partnerHand} />
+          </div>
+          <div className="ph-cards">
+            {[...r.hands[partnerOf(HUMAN)]]
+              .sort((a, b) => cardPower(b, level) - cardPower(a, level) || (isWild(b, level) ? 1 : 0) - (isWild(a, level) ? 1 : 0))
+              .map((c) => (
+                <div className="ph-card" key={c.id}>
+                  <CardView card={c} level={level} small />
+                </div>
+              ))}
+          </div>
+        </div>
+      )}
+
+      {flipShown && (
+        <div className="flip">
+          <div className="flip-card">
+            <CardView card={r.flip!.card} level={level} />
+          </div>
+          <div className="flip-text">
+            Flipped {cardLabel(r.flip!.card)} → {PLAYERS[r.flip!.seat].name} {r.flip!.seat === HUMAN ? 'lead' : 'leads'}
+          </div>
+        </div>
+      )}
+
+      {humanControls()}
+
+      <div className="hand-wrap" style={{ height: handH }}>
+        <Hand
+          columns={columns}
+          level={level}
+          selected={selected}
+          onChange={setSelected}
+          allowed={allowed}
+          width={handW}
+          height={handH}
+          cw={cw}
+          ch={ch}
+        />
+      </div>
+
+      {r.phase === 'play' && !g.result && (
+        <div className="sf-bar">
+          <span className="sf-label">
+            <T inline {...TERMS.straightFlush} />
+          </span>
+          {SUITS.map((s) => (
+            <button
+              key={s}
+              className={`sf-btn ${s === 'H' || s === 'D' ? 'red' : ''}`}
+              disabled={!sfBySuit[s]?.length}
+              onClick={() => pickSF(s)}
+            >
+              {SUIT_SYMBOL[s]}
+            </button>
+          ))}
+        </div>
+      )}
+
+      <div className="sort-btns">
+        <button className="orange" onClick={doSort} title="Select cards, then tap to group them. Tap with nothing selected to reset.">
+          <T {...TERMS.sort} />
+        </button>
+        <button className="orange" onClick={doAutoSort}>
+          <T {...TERMS.autoSort} />
+        </button>
+      </div>
+
+      {error && <div className="toast">{error}</div>}
+      {notice && !error && <div className="toast notice">{notice}</div>}
+
+      {picker && (
+        <div className="picker">
+          <div className="picker-title">Play as:</div>
+          {picker.map((c, i) => (
+            <button
+              key={i}
+              className="pill blue"
+              onClick={() => {
+                game.play(c);
+                setPicker(null);
+                setSelected(new Set());
+              }}
+            >
+              {c.type === 'bomb' ? `${c.size}-card bomb` : COMBO_NAMES[c.type].en}{' '}
+              {c.wilds.length ? `(★ = ${c.wilds.map((w) => rankLabel(w.rank)).join(', ')})` : ''}
+            </button>
+          ))}
+          <button className="pill yellow" onClick={() => setPicker(null)}>
+            Cancel
+          </button>
+        </div>
+      )}
+
+      {burst && (
+        <div key={burst.key} className={`burst ${burst.big ? 'big' : ''}`}>
+          {burst.text}
+        </div>
+      )}
+
+      {g.result && <EndScreen game={game} />}
+      {menuOpen && <Menu game={game} settings={settings} setSettings={setSettings} onClose={() => setMenuOpen(false)} />}
+    </div>
+  );
+}
