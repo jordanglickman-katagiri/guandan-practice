@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Card, DECK, SUITS, SUIT_SYMBOL, Suit, cardLabel, rankLabel, isWild, cardPower } from '../engine/cards';
+import { Card, DECK, SUITS, SUIT_SYMBOL, Suit, cardLabel, rankLabel } from '../engine/cards';
 import { Combo, analyze, beats, bombStrength, isBomb } from '../engine/combos';
 import { legalPlays, generatePlays } from '../engine/generate';
 import { GameEvent, RoundState } from '../engine/round';
@@ -8,7 +8,9 @@ import { returnOptions, tributeOptions } from '../engine/tribute';
 import { decompose } from '../ai/decompose';
 import { Avatar, Mascot, PLAYERS } from './Avatar';
 import { CardBack, CardView } from './CardView';
-import { Hand, arrange } from './Hand';
+import { Hand, arrange, defaultColumns } from './Hand';
+
+const NO_SELECTION = new Set<number>();
 import { COMBO_NAMES, PLACES, T, TERMS } from './i18n';
 import { HUMAN, actor, useGame } from './useGame';
 import { Settings } from './settings';
@@ -95,6 +97,22 @@ export function Table({ game, settings, setSettings }: { game: Game; settings: S
   const cw = Math.round(Math.max(38, Math.min(72, vp.w / 17, vp.h / 6.4)));
   const ch = Math.round(cw * 1.38);
   const handH = Math.round(Math.min(vp.h * 0.42, ch * 2.6));
+
+  // Vertical layout of the played-card piles, from the real screen height.
+  const tall = vp.h >= 600;
+  const sfH = tall ? 28 : 22;
+  const controlsH = tall ? 52 : 40;
+  const playedH = Math.round(cw * 0.72 * 1.38) + 20;
+  const handTop = vp.h - sfH - handH;
+  const meTop = handTop - controlsH - 6 - playedH;
+  const topY = (tall ? 74 : 56) + 2;
+  // Two piles stacked in the middle only if they don't overlap; otherwise partner's pile
+  // goes up beside their avatar.
+  const stackFits = topY + playedH + 4 <= meTop;
+  const paStyle: Record<string, React.CSSProperties> = {
+    me: { bottom: vp.h - (handTop - controlsH - 6) },
+    top: stackFits ? { top: topY } : { top: 4, left: `calc(50% + ${tall ? 92 : 72}px)`, transform: 'none' },
+  };
   const handW = Math.min(vp.w - 2 * Math.max(84, cw * 1.6), cw * 22);
 
   // Reset per-hand UI when a new hand starts.
@@ -288,7 +306,7 @@ export function Table({ game, settings, setSettings }: { game: Game; settings: S
   const playedArea = (s: number, pos: string) => {
     const a = acts[s];
     return (
-      <div className={`played-area pa-${pos}`}>
+      <div className={`played-area pa-${pos}`} style={paStyle[pos]}>
         {a?.kind === 'play' && <PlayedCards combo={a.combo} level={level} />}
         {a?.kind === 'pass' && <div className="pass-bubble">过 Pass</div>}
       </div>
@@ -424,23 +442,6 @@ export function Table({ game, settings, setSettings }: { game: Game; settings: S
       {playedArea(1, 'right')}
       {playedArea(0, 'me')}
 
-      {showPartner && (
-        <div className="partner-hand">
-          <div className="ph-title">
-            <T inline {...TERMS.partnerHand} />
-          </div>
-          <div className="ph-cards">
-            {[...r.hands[partnerOf(HUMAN)]]
-              .sort((a, b) => cardPower(b, level) - cardPower(a, level) || (isWild(b, level) ? 1 : 0) - (isWild(a, level) ? 1 : 0))
-              .map((c) => (
-                <div className="ph-card" key={c.id}>
-                  <CardView card={c} level={level} small />
-                </div>
-              ))}
-          </div>
-        </div>
-      )}
-
       {flipShown && (
         <div className="flip">
           <div className="flip-card">
@@ -454,7 +455,24 @@ export function Table({ game, settings, setSettings }: { game: Game; settings: S
 
       {humanControls()}
 
+      {showPartner && (
+        <div className="ph-title" style={{ bottom: sfH + handH + 2 }}>
+          <T inline {...TERMS.partnerHand} /> · {PLAYERS[partnerOf(HUMAN)].name}
+        </div>
+      )}
       <div className="hand-wrap" style={{ height: handH }}>
+        {showPartner ? (
+          <Hand
+            columns={defaultColumns(r.hands[partnerOf(HUMAN)], level)}
+            level={level}
+            selected={NO_SELECTION}
+            onChange={() => {}}
+            width={handW}
+            height={handH}
+            cw={cw}
+            ch={ch}
+          />
+        ) : (
         <Hand
           columns={columns}
           level={level}
@@ -466,6 +484,7 @@ export function Table({ game, settings, setSettings }: { game: Game; settings: S
           cw={cw}
           ch={ch}
         />
+        )}
       </div>
 
       {r.phase === 'play' && !g.result && (
