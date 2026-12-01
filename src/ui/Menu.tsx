@@ -29,6 +29,7 @@ export function Menu({
   onClose: () => void;
 }) {
   const [tab, setTab] = useState<Tab>('main');
+  const [confirmNew, setConfirmNew] = useState(false);
   const rule = (k: keyof Rules) => (v: boolean) => setSettings({ ...settings, rules: { ...settings.rules, [k]: v } });
 
   return (
@@ -39,13 +40,13 @@ export function Menu({
             <button
               className="menu-item"
               onClick={() => {
-                if (confirm('Start a new match? The current match will be lost.')) {
+                if (confirmNew) {
                   game.newGame();
                   onClose();
-                }
+                } else setConfirmNew(true);
               }}
             >
-              New Match 新比赛
+              {confirmNew ? 'Tap again: the current match will be lost' : 'New Match 新比赛'}
             </button>
             <button className="menu-item" onClick={() => setTab('settings')}>
               Settings 设置
