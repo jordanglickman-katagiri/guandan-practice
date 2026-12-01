@@ -8,7 +8,7 @@ import { returnOptions, tributeOptions } from '../engine/tribute';
 import { planHand, sortGroups } from '../ai/plan';
 import { Avatar, Mascot, PLAYERS } from './Avatar';
 import { CardBack, CardView } from './CardView';
-import { Hand, arrange, defaultColumns } from './Hand';
+import { ColSpec, Hand, arrange, defaultColumns } from './Hand';
 
 const NO_SELECTION = new Set<number>();
 import { COMBO_NAMES, PLACES, T, TERMS, useTx } from './i18n';
@@ -97,7 +97,7 @@ export function Table({
   const vp = useViewport();
   const myHand = r.hands[HUMAN];
   const [selected, setSelected] = useState<Set<number>>(new Set());
-  const [custom, setCustom] = useState<number[][] | null>(null);
+  const [custom, setCustom] = useState<ColSpec[] | null>(null);
   const [picker, setPicker] = useState<Combo[] | null>(null);
   const [hintIdx, setHintIdx] = useState(-1);
   const [sfIdx, setSfIdx] = useState<Record<string, number>>({});
@@ -336,6 +336,30 @@ export function Table({
       })
       .catch(() => setNotice(null));
   };
+  // Keyboard: Enter = play the selection (or confirm tribute/return), Esc = clear selection.
+  const keyRef = useRef<(e: KeyboardEvent) => void>(() => {});
+  keyRef.current = (e: KeyboardEvent) => {
+    if (menuOpen || reviewOpen || g.result) return;
+    if ((e.target as HTMLElement)?.closest?.('input, select, textarea')) return;
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      if (picker) return;
+      if (myTurn) doPlay();
+      else if ((tributeMode || returnMode) && selCards.length === 1 && allowed?.has(selCards[0].id)) {
+        (tributeMode ? game.tribute : game.giveBack)(selCards[0].id);
+        setSelected(new Set());
+      }
+    } else if (e.key === 'Escape') {
+      setSelected(new Set());
+      setPicker(null);
+    }
+  };
+  useEffect(() => {
+    const on = (e: KeyboardEvent) => keyRef.current(e);
+    window.addEventListener('keydown', on);
+    return () => window.removeEventListener('keydown', on);
+  }, []);
+
   const doHint = () => {
     if (!legal.length) {
       setError('No cards can beat this — tap Pass');
@@ -364,12 +388,34 @@ export function Table({
       setNotice('Hand reset to rank order');
       return;
     }
-    const cur = arrange(myHand, level, custom).map((col) => col.map((c) => c.id).filter((id) => !selected.has(id)));
-    setCustom([[...selected], ...cur.filter((c) => c.length)]);
+    doGroup();
+  };
+  /** Snapshot of the current arrangement as specs (so reorders keep everything in place). */
+  const currentSpecs = (): ColSpec[] => arrange(myHand, level, custom).map((c) => ({ ids: c.cards.map((x) => x.id), group: c.group }));
+  /** Make the selected cards their own labelled column, at the left. */
+  const doGroup = () => {
+    if (selected.size === 0) return;
+    const rest = currentSpecs()
+      .map((c) => ({ ...c, ids: c.ids.filter((id) => !selected.has(id)) }))
+      .filter((c) => c.ids.length);
+    // Keep the group in hand order (strongest first).
+    const ids = columns.flatMap((c) => c.cards.map((x) => x.id)).filter((id) => selected.has(id));
+    setCustom([{ ids, group: true }, ...rest]);
     setSelected(new Set());
   };
+  const doReorder = (from: number, to: number) => {
+    const specs = currentSpecs();
+    const [m] = specs.splice(from, 1);
+    specs.splice(to, 0, m);
+    setCustom(specs);
+  };
+  const doUngroup = (i: number) => {
+    const specs = currentSpecs();
+    specs.splice(i, 1); // its cards fall back into the normal rank columns
+    setCustom(specs.filter((c) => c.group));
+  };
   const doAutoSort = () => {
-    setCustom(sortGroups(planHand(myHand, level).groups, level).map((gr) => gr.cards.map((c) => c.id)));
+    setCustom(sortGroups(planHand(myHand, level).groups, level).map((gr) => ({ ids: gr.cards.map((c) => c.id), group: false })));
     setSelected(new Set());
   };
 
@@ -581,7 +627,7 @@ export function Table({
       <div className="hand-wrap" style={{ height: handH }}>
         {showPartner ? (
           <Hand
-            columns={defaultColumns(r.hands[partnerOf(HUMAN)], level)}
+            columns={defaultColumns(r.hands[partnerOf(HUMAN)], level).map((cards) => ({ cards, group: false }))}
             level={level}
             selected={NO_SELECTION}
             onChange={() => {}}
@@ -601,6 +647,8 @@ export function Table({
           height={handH}
           cw={cw}
           ch={ch}
+          onReorder={doReorder}
+          onUngroup={doUngroup}
         />
         )}
       </div>
@@ -624,6 +672,11 @@ export function Table({
       )}
 
       <div className="sort-btns">
+        {selected.size >= 2 && !tributeMode && !returnMode && (
+          <button className="group-btn" onClick={doGroup} title="Keep the selected cards together as one column">
+            {tx(`Group 组 (${selected.size})`)}
+          </button>
+        )}
         <button className="orange" onClick={doSort} title="Select cards, then tap to group them. Tap with nothing selected to reset.">
           <T {...TERMS.sort} />
         </button>

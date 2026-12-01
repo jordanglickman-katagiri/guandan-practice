@@ -1,7 +1,8 @@
-import { useContext, useMemo, useRef } from 'react';
+import { useContext, useMemo, useRef, useState } from 'react';
 import { LangContext } from './i18n';
 import { Card, cardPower, isWild, BIG_JOKER, SMALL_JOKER } from '../engine/cards';
 import { analyze } from '../engine/combos';
+import { COMBO_NAMES } from './i18n';
 import { CardView } from './CardView';
 
 /** Default columns: Big Jokers, Small Jokers, wilds, other level cards, A, K … 2. */
@@ -20,19 +21,36 @@ export function defaultColumns(hand: Card[], level: number): Card[][] {
     .map(([, cs]) => cs.sort((a, b) => suitOrder[a.suit] - suitOrder[b.suit]));
 }
 
-/** Apply a custom arrangement (lists of card ids); cards not in it fall back to default columns. */
-export function arrange(hand: Card[], level: number, custom: number[][] | null): Card[][] {
-  if (!custom) return defaultColumns(hand, level);
+/** A column in a custom arrangement; `group` marks columns the player grouped themselves. */
+export interface ColSpec {
+  ids: number[];
+  group: boolean;
+}
+export interface Col {
+  cards: Card[];
+  group: boolean;
+}
+
+/** Apply a custom arrangement; cards not in it fall back to default columns (after it). */
+export function arrange(hand: Card[], level: number, custom: ColSpec[] | null): Col[] {
   const byId = new Map(hand.map((c) => [c.id, c]));
   const used = new Set<number>();
-  const cols: Card[][] = [];
-  for (const g of custom) {
-    const cs = g.map((id) => byId.get(id)).filter((c): c is Card => !!c && !used.has(c.id));
+  const cols: Col[] = [];
+  for (const g of custom ?? []) {
+    const cs = g.ids.map((id) => byId.get(id)).filter((c): c is Card => !!c && !used.has(c.id));
     cs.forEach((c) => used.add(c.id));
-    if (cs.length) cols.push(cs);
+    if (cs.length) cols.push({ cards: cs, group: g.group });
   }
   const rest = hand.filter((c) => !used.has(c.id));
-  return [...cols, ...defaultColumns(rest, level)];
+  return [...cols, ...defaultColumns(rest, level).map((cards) => ({ cards, group: false }))];
+}
+
+/** Short label for a grouped column. */
+function groupLabel(cards: Card[], level: number, english: boolean): string {
+  const a = analyze(cards, level);
+  if (!a.length) return english ? 'Group' : '组';
+  const n = COMBO_NAMES[a.sort((x, y) => y.size - x.size)[0].type];
+  return english ? n.en : n.zh;
 }
 
 function bombStamp(cards: Card[], level: number, english: boolean): string | null {
@@ -45,7 +63,7 @@ function bombStamp(cards: Card[], level: number, english: boolean): string | nul
 }
 
 interface Props {
-  columns: Card[][];
+  columns: Col[];
   level: number;
   selected: Set<number>;
   onChange: (next: Set<number>) => void;
@@ -55,14 +73,29 @@ interface Props {
   height: number;
   cw: number;
   ch: number;
+  /** Move a column from one position to another (press-and-hold, then drag). */
+  onReorder?: (from: number, to: number) => void;
+  /** Break a grouped column apart. */
+  onUngroup?: (index: number) => void;
 }
 
-export function Hand({ columns, level, selected, onChange, allowed, width, height, cw, ch }: Props) {
+export function Hand({ columns, level, selected, onChange, allowed, width, height, cw, ch, onReorder, onUngroup }: Props) {
   const english = useContext(LangContext) === 'english';
-  const drag = useRef<{ mode: boolean; seen: Set<number>; x: number; y: number; timer: number | null; sel: Set<number> } | null>(null);
+  const drag = useRef<{
+    mode: boolean;
+    seen: Set<number>;
+    x: number;
+    y: number;
+    timer: number | null;
+    sel: Set<number>;
+    before: Set<number>;
+    held: number | null;
+  } | null>(null);
+  /** Column being dragged sideways (after press-and-hold). */
+  const [colDrag, setColDrag] = useState<{ i: number; dx: number } | null>(null);
   const colOf = useMemo(() => {
     const m = new Map<number, number>();
-    columns.forEach((col, i) => col.forEach((c) => m.set(c.id, i)));
+    columns.forEach((col, i) => col.cards.forEach((c) => m.set(c.id, i)));
     return m;
   }, [columns]);
 
@@ -86,15 +119,25 @@ export function Hand({ columns, level, selected, onChange, allowed, width, heigh
     const mode = !sel.has(id);
     if (mode) sel.add(id);
     else sel.delete(id);
-    const d = { mode, seen: new Set([id]), x: e.clientX, y: e.clientY, timer: null as number | null, sel };
-    // Long-press: select the whole column.
+    const d = {
+      mode,
+      seen: new Set([id]),
+      x: e.clientX,
+      y: e.clientY,
+      timer: null as number | null,
+      sel,
+      before: new Set(selected),
+      held: null as number | null,
+    };
+    // Long-press: select the whole column; keep holding and slide sideways to move it.
     d.timer = window.setTimeout(() => {
-      const col = columns[colOf.get(id)!];
+      const ci = colOf.get(id)!;
       const s = new Set(d.sel);
-      col.forEach((c) => can(c.id) && s.add(c.id));
+      columns[ci].cards.forEach((c) => can(c.id) && s.add(c.id));
       d.sel = s;
+      d.timer = null;
+      d.held = ci;
       onChange(s);
-      drag.current = null;
     }, 450);
     drag.current = d;
     onChange(sel);
@@ -102,6 +145,10 @@ export function Hand({ columns, level, selected, onChange, allowed, width, heigh
   const onMove = (e: React.PointerEvent) => {
     const d = drag.current;
     if (!d) return;
+    if (d.held !== null) {
+      if (onReorder) setColDrag({ i: d.held, dx: e.clientX - d.x });
+      return;
+    }
     if (d.timer && Math.hypot(e.clientX - d.x, e.clientY - d.y) > 8) {
       clearTimeout(d.timer);
       d.timer = null;
@@ -116,7 +163,14 @@ export function Hand({ columns, level, selected, onChange, allowed, width, heigh
     onChange(s);
   };
   const onUp = () => {
-    if (drag.current?.timer) clearTimeout(drag.current.timer);
+    const d = drag.current;
+    if (d?.timer) clearTimeout(d.timer);
+    if (d && d.held !== null && colDrag && Math.abs(colDrag.dx) > step / 2) {
+      const to = Math.max(0, Math.min(columns.length - 1, Math.round(d.held + colDrag.dx / step)));
+      onChange(d.before); // it was a move, not a selection
+      if (to !== d.held) onReorder?.(d.held, to);
+    }
+    setColDrag(null);
     drag.current = null;
   };
 
@@ -129,29 +183,44 @@ export function Hand({ columns, level, selected, onChange, allowed, width, heigh
       onPointerUp={onUp}
       onPointerCancel={onUp}
     >
-      {columns.map((col, i) => {
-        const avail = height - ch - lift - 6;
-        const dy = col.length > 1 ? Math.min(ch * 0.36, avail / (col.length - 1)) : 0;
+      {columns.map((spec, i) => {
+        const col = spec.cards;
+        const labelH = spec.group ? 16 : 0;
+        const avail = height - ch - lift - 6 - labelH;
+        const dy = col.length > 1 ? Math.min(ch * 0.4, avail / (col.length - 1)) : 0;
         const stamp = bombStamp(col, level, english);
         const colH = ch + dy * (col.length - 1);
         const top0 = height - colH - 4;
+        const dragging = colDrag?.i === i;
+        const x = left0 + i * step + (dragging ? colDrag.dx : 0);
         return (
-          <div key={i} className="hand-col">
+          <div key={i} className={`hand-col ${dragging ? 'dragging' : ''}`}>
+            {spec.group && (
+              <button
+                className="group-label"
+                style={{ left: x, top: Math.max(0, top0 - 17), width: cw, zIndex: i * 20 + 19 }}
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={() => onUngroup?.(i)}
+                title="Tap to ungroup"
+              >
+                {groupLabel(col, level, english)} ✕
+              </button>
+            )}
             {col.map((c, j) => (
               <div
                 key={c.id}
-                className="hand-card"
+                className={`hand-card ${spec.group ? 'grouped' : ''}`}
                 style={{
-                  left: left0 + i * step,
+                  left: x,
                   top: top0 + j * dy - (selected.has(c.id) ? lift : 0),
-                  zIndex: i * 20 + j,
+                  zIndex: dragging ? 900 + j : i * 20 + j,
                 }}
               >
                 <CardView card={c} level={level} selected={selected.has(c.id)} dim={!!allowed && !allowed.has(c.id)} />
               </div>
             ))}
             {stamp && (
-              <div className="bomb-stamp" style={{ left: left0 + i * step + 2, top: height - 20, zIndex: i * 20 + 19 }}>
+              <div className="bomb-stamp" style={{ left: x + 2, top: height - 20, zIndex: dragging ? 920 : i * 20 + 19 }}>
                 {stamp}
               </div>
             )}

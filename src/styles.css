@@ -144,9 +144,12 @@ button { font-family: inherit; cursor: pointer; }
 .card.red { color: #d81e1e; }
 .card.sel { box-shadow: 0 0 0 2px #ffd43b, 0 3px 8px rgba(0,0,0,0.4); }
 .card.dim::after { content: ''; position: absolute; inset: 0; background: rgba(40,40,40,0.45); }
-.corner { position: absolute; left: calc(var(--cw) * 0.1); top: calc(var(--cw) * 0.04); text-align: center; line-height: 1; }
+.corner {
+  position: absolute; left: calc(var(--cw) * 0.08); top: calc(var(--cw) * 0.04);
+  display: flex; align-items: baseline; gap: calc(var(--cw) * 0.02); line-height: 1; white-space: nowrap;
+}
 .rank { font-weight: 800; font-size: calc(var(--cw) * 0.38); letter-spacing: -1px; }
-.suit { font-size: calc(var(--cw) * 0.3); }
+.suit { font-size: calc(var(--cw) * 0.3); font-weight: 700; }
 .big-suit { position: absolute; right: calc(var(--cw) * 0.06); bottom: calc(var(--cw) * 0.02); font-size: calc(var(--cw) * 0.62); line-height: 1; }
 .star { color: #e3141b; }
 .suit.star { font-weight: 700; }
@@ -161,7 +164,7 @@ button { font-family: inherit; cursor: pointer; }
   padding: 1px 0 0 1px;
   z-index: 2;
 }
-.card.lvl-has .corner { left: calc(var(--cw) * 0.24); }
+.card.lvl-has .corner { left: calc(var(--cw) * 0.2); }
 .joker-word {
   position: absolute; left: calc(var(--cw) * 0.06); top: calc(var(--cw) * 0.06);
   writing-mode: vertical-rl; text-orientation: upright;
@@ -497,3 +500,18 @@ button { font-family: inherit; cursor: pointer; }
 
 .lp-diff { display: flex; gap: 8px; flex-wrap: wrap; font-size: 11px; margin: 6px 0 2px; padding-top: 6px; border-top: 1px solid #e3e8f0; }
 .lp-diff select { font-size: 11px; }
+
+/* grouping */
+.group-btn {
+  border: none; border-radius: 10px; padding: 5px 6px; min-width: 62px;
+  background: linear-gradient(#69db7c, #2b8a3e); color: #fff; font-weight: 800; font-size: 11px;
+  box-shadow: 0 2px 0 rgba(0,0,0,0.25); animation: pulse 1.2s ease-in-out 2;
+}
+.group-label {
+  position: absolute; height: 15px; padding: 0 2px; border: none; border-radius: 6px 6px 0 0;
+  background: #2b8a3e; color: #fff; font-size: 9px; font-weight: 800; line-height: 15px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.hand-card.grouped .card { box-shadow: 0 0 0 1.5px #2b8a3e, 0 1px 2px rgba(0,0,0,0.25); }
+.hand-card.grouped .card.sel { box-shadow: 0 0 0 2px #ffd43b, 0 3px 8px rgba(0,0,0,0.4); }
+.hand-col.dragging .hand-card { transition: none; filter: drop-shadow(0 6px 10px rgba(0,0,0,0.45)); }
