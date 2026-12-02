@@ -197,7 +197,7 @@ export function compareMoves(d: Decision, mine: Combo | null, v: PlayerView): Co
     same,
     verdict,
     outcome,
-    expertReason: expAlt?.reason ?? d.reason,
+    expertReason: d.reason,
     yourReason: yourAlt?.reason ?? '',
     factors: factors.sort((a, b) => (a.favours === 'even' ? 1 : 0) - (b.favours === 'even' ? 1 : 0)),
     lookahead,

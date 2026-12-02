@@ -27,16 +27,23 @@ function getWorker(): Worker | null {
   }
 }
 
-export function askBot(view: PlayerView, diff: Difficulty, seed: number, budget = budgetFor(diff), include?: Combo | null): Promise<BotAnswer> {
+export function askBot(
+  view: PlayerView,
+  diff: Difficulty,
+  seed: number,
+  budget = budgetFor(diff),
+  include?: Combo | null,
+  pin?: { combo: Combo | null },
+): Promise<BotAnswer> {
   const w = getWorker();
   if (!w) {
     const t0 = performance.now();
-    const d = decide(view, diff, makeRng(seed), Math.min(budget, 300), 150, include !== undefined ? { include, force: true } : {});
+    const d = decide(view, diff, makeRng(seed), Math.min(budget, 300), 150, include !== undefined ? { include, force: true, pin: pin?.combo, hasPin: !!pin } : {});
     return Promise.resolve({ ...d, ms: performance.now() - t0 });
   }
   const id = nextId++;
   return new Promise((resolve) => {
     pending.set(id, resolve);
-    w.postMessage({ id, view, diff, seed, budget, include });
+    w.postMessage({ id, view, diff, seed, budget, include, pin: pin?.combo ?? null, hasPin: !!pin });
   });
 }

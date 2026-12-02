@@ -154,6 +154,22 @@ describe('compare my idea with the expert', () => {
   });
 });
 
+describe('one expert decision per turn', () => {
+  it('Compare keeps the expert move that was already decided, whatever I select', () => {
+    for (const seed of [41, 42, 43]) {
+      const match = newMatch();
+      const r = startRound(match, DEFAULT_RULES, makeRng(seed));
+      const v = makeView(r, match, DEFAULT_RULES, r.turn);
+      const decided = decide(v, 'expert', makeRng(1), 1e9, 30);
+      // Compare a different idea, with different random deals.
+      const mine = analyze([v.hand[v.hand.length - 1]], v.level)[0];
+      const cmp = decide(v, 'expert', makeRng(999), 1e9, 30, { include: mine, force: true, pin: decided.combo, hasPin: true });
+      const ids = (c: typeof decided.combo) => (c ? c.cards.map((x) => x.id).sort().join() : 'pass');
+      expect(ids(cmp.combo)).toBe(ids(decided.combo));
+    }
+  });
+});
+
 describe('reading the table', () => {
   it('after a low full house goes unbeaten, leads another full house', () => {
     // Level 9. I led 222+33; all three passed; the lead is mine again.

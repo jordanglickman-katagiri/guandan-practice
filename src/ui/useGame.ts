@@ -294,10 +294,18 @@ export function useGame(settings: Settings, paused = false) {
 
   const askExpert = useCallback(() => expertFor(gRef.current), [expertFor]);
   /** Evaluate the move I'm considering alongside the expert's (null = pass). */
-  const askCompare = useCallback((mine: Combo | null) => {
-    const st = gRef.current;
-    return askBot(makeView(st.round, st.match, st.rules, HUMAN), 'expert', Math.floor(rngRef.current() * 2 ** 31), 700, mine);
-  }, []);
+  const askCompare = useCallback(
+    async (mine: Combo | null) => {
+      const st = gRef.current;
+      // One expert decision per turn: Compare evaluates my idea against that same decision.
+      const decided = await expertFor(st);
+      const ans = await askBot(makeView(st.round, st.match, st.rules, HUMAN), 'expert', Math.floor(rngRef.current() * 2 ** 31), 700, mine, {
+        combo: decided.combo,
+      });
+      return { ...ans, combo: decided.combo, reason: decided.reason };
+    },
+    [expertFor],
+  );
 
   const resetHandState = () => {
     undoStack.current = [];

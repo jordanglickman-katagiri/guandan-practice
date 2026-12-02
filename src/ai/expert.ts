@@ -453,6 +453,9 @@ export interface Decision {
 export interface DecideOpts {
   include?: Combo | null;
   force?: boolean;
+  /** Keep this as the expert's move (the decision already made this turn); only evaluate around it. */
+  pin?: Combo | null;
+  hasPin?: boolean;
 }
 const moveKey = (c: Combo | null) => (c ? c.cards.map((x) => x.id).sort((a, b) => a - b).join(',') : 'pass');
 
@@ -506,6 +509,8 @@ export function decide(v: PlayerView, diff: Difficulty, rng: Rng, budgetMs = 650
     const pass = moves.find((m) => !m.combo);
     const cands = pass && !top.includes(pass) ? [...top, pass] : [...top];
     if (yourMove && !cands.includes(yourMove)) cands.push(yourMove);
+    const pinMove = opts.hasPin ? moves.find((m) => moveKey(m.combo) === moveKey(opts.pin ?? null)) : undefined;
+    if (pinMove && !cands.includes(pinMove)) cands.push(pinMove);
     const r = monteCarlo(v, k, cands, rng, budgetMs, maxSamples);
     // The expert rules' choice stands unless the simulation shows, with confidence, that another
     // move is better (paired over the same imagined deals: > 2 standard errors and a real margin).
@@ -520,6 +525,7 @@ export function decide(v: PlayerView, diff: Difficulty, rng: Rng, budgetMs = 650
         pi = j;
       }
     });
+    if (pinMove) pi = cands.indexOf(pinMove); // the expert already decided this turn: stay consistent
     const pick = { combo: cands[pi].combo, reason: pi === h ? cands[h].reason : `${cands[pi].reason} (simulation: clearly better)` };
     const sorted = [...r.values].sort((a, b) => b.value - a.value);
     const alternatives = sorted.map((x) => ({
