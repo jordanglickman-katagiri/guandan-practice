@@ -1,6 +1,7 @@
 // Web Worker: runs the AI off the main thread so the UI never freezes.
 import { makeRng } from '../engine/cards';
 import { PlayerView } from '../engine/view';
+import { Combo } from '../engine/combos';
 import { Difficulty, decide } from './expert';
 
 export interface BotRequest {
@@ -9,13 +10,15 @@ export interface BotRequest {
   diff: Difficulty;
   seed: number;
   budget: number;
+  /** Compare mode: the move the player is considering (null = pass). */
+  include?: Combo | null;
 }
 
 self.onmessage = (e: MessageEvent<BotRequest>) => {
-  const { id, view, diff, seed, budget } = e.data;
+  const { id, view, diff, seed, budget, include } = e.data;
   const t0 = performance.now();
   try {
-    const d = decide(view, diff, makeRng(seed), budget);
+    const d = decide(view, diff, makeRng(seed), budget, 150, include !== undefined ? { include, force: true } : {});
     postMessage({ id, ...d, ms: performance.now() - t0 });
   } catch (err) {
     postMessage({ id, error: String(err) });

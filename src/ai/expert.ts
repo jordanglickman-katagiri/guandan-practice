@@ -445,7 +445,16 @@ export interface Decision {
   /** Key facts the decision used. */
   facts: string[];
   samples?: number;
+  /** When comparing a move the player was considering: its advantage over the expert's pick (levels, paired). */
+  yours?: { mean: number; se: number };
 }
+
+/** Options for decide(): include a specific move (null = pass) in the evaluation; force the look-ahead. */
+export interface DecideOpts {
+  include?: Combo | null;
+  force?: boolean;
+}
+const moveKey = (c: Combo | null) => (c ? c.cards.map((x) => x.id).sort((a, b) => a - b).join(',') : 'pass');
 
 const rel = (me: number, s: number) => (s === me ? 'me' : s === partnerOf(me) ? 'partner' : s === (me + 1) % 4 ? 'next opponent (下家)' : 'previous opponent (上家)');
 
@@ -470,11 +479,17 @@ function factsFor(v: PlayerView, k: Knowledge): string[] {
 
 /** Full decision for the play phase. */
 /** maxSamples fixes the amount of search (for reproducible tests); otherwise it is time-limited. */
-export function decide(v: PlayerView, diff: Difficulty, rng: Rng, budgetMs = 650, maxSamples = 150): Decision {
+export function decide(v: PlayerView, diff: Difficulty, rng: Rng, budgetMs = 650, maxSamples = 150, opts: DecideOpts = {}): Decision {
   const k = know(v);
-  const moves = rankMoves(v, diff, k);
+  const comparing = opts.include !== undefined;
+  const moves = rankMoves(v, diff, k, opts.include ?? undefined);
+  const yourMove = comparing ? moves.find((m) => moveKey(m.combo) === moveKey(opts.include!)) : undefined;
   const facts = factsFor(v, k);
-  const alts = (ms: Move[]): Alternative[] => ms.slice(0, 5).map((m) => ({ combo: m.combo, reason: m.reason, score: m.score }));
+  const alts = (ms: Move[]): Alternative[] => {
+    const top5 = ms.slice(0, 5);
+    if (yourMove && !top5.includes(yourMove)) top5.push(yourMove);
+    return top5.map((m) => ({ combo: m.combo, reason: m.reason, score: m.score }));
+  };
   if (moves.length === 1) return { combo: moves[0].combo, reason: moves[0].reason, searched: false, alternatives: alts(moves), facts };
   if (diff === 'casual') {
     const m = softPick(moves, 1.6, rng);
@@ -486,10 +501,11 @@ export function decide(v: PlayerView, diff: Difficulty, rng: Rng, budgetMs = 650
   const top = moves.filter((m) => m.score >= moves[0].score - 3.5).slice(0, 4);
   const close = top.length > 1 && top[0].score - top[1].score < 1.2;
   const bombDecision = top.some((m) => m.combo && isBomb(m.combo));
-  if (diff === 'expert' && moves[0].score < 100 && (anyLow || close || bombDecision)) {
-    // Always include pass as an option when legal.
+  if (diff === 'expert' && moves[0].score < 100 && (opts.force || anyLow || close || bombDecision)) {
+    // Always include pass as an option when legal (and the player's own idea when comparing).
     const pass = moves.find((m) => !m.combo);
-    const cands = pass && !top.includes(pass) ? [...top, pass] : top;
+    const cands = pass && !top.includes(pass) ? [...top, pass] : [...top];
+    if (yourMove && !cands.includes(yourMove)) cands.push(yourMove);
     const r = monteCarlo(v, k, cands, rng, budgetMs, maxSamples);
     // The expert rules' choice stands unless the simulation shows, with confidence, that another
     // move is better (paired over the same imagined deals: > 2 standard errors and a real margin).
@@ -513,7 +529,9 @@ export function decide(v: PlayerView, diff: Difficulty, rng: Rng, budgetMs = 650
       value: x.value,
     }));
     facts.push(`Simulated ${r.samples} possible deals of the hidden cards and played each one out.`);
-    return { combo: pick.combo, reason: pick.reason, searched: true, alternatives, facts, samples: r.samples };
+    const yi = yourMove ? cands.indexOf(yourMove) : -1;
+    const yours = yi >= 0 ? pairedAdvantage(r, yi, pi) : undefined;
+    return { combo: pick.combo, reason: pick.reason, searched: true, alternatives, facts, samples: r.samples, yours };
   }
   const m = softPick(moves, diff === 'strong' ? 0.25 : 0.1, rng);
   return { combo: m.combo, reason: m.reason, searched: false, alternatives: alts(moves), facts };

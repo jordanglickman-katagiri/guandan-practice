@@ -8,6 +8,7 @@ import { makeView } from '../src/engine/view';
 import { decide, makeBot, rankMoves } from '../src/ai/expert';
 import { planHand } from '../src/ai/plan';
 import { cards } from './helpers';
+import { compareMoves } from '../src/ai/compare';
 import { playMatch } from '../src/ai/runner';
 
 /**
@@ -133,6 +134,23 @@ describe('expert principles', () => {
     const v = view(r);
     const d = decide(v, 'strong', makeRng(6));
     expect(d.combo?.type).not.toBe('single');
+  });
+});
+
+describe('compare my idea with the expert', () => {
+  it('explains why not to beat your partner, with the principle behind it', () => {
+    const r = position({ mine: '5S 5D 9C 9D JS QH KD AS 3C 4C', counts: [14, 12, 14], top: { seat: 2, spec: '8S' } });
+    const v = view(r);
+    const mine = analyze([v.hand.find((c) => c.rank === 14)!], v.level)[0]; // overtake with an A
+    const d = decide(v, 'expert', makeRng(4), 1e9, 30, { include: mine, force: true });
+    const cmp = compareMoves(d, mine, v);
+    expect(cmp.same).toBe(false);
+    expect(cmp.expert).toMatch(/Pass/);
+    const partner = cmp.factors.find((f) => f.topic === 'Your partner')!;
+    expect(partner.you).toMatch(/takes the trick from your partner/);
+    expect(partner.favours).toBe('expert');
+    expect(partner.principle).toMatch(/partner/);
+    expect(d.alternatives.some((a) => a.combo?.cards[0].id === mine.cards[0].id)).toBe(true);
   });
 });
 

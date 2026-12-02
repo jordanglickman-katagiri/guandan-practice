@@ -1,6 +1,7 @@
 // Main-thread side of the AI worker (falls back to running inline if workers are unavailable).
 import { makeRng } from '../engine/cards';
 import { PlayerView } from '../engine/view';
+import { Combo } from '../engine/combos';
 import { Decision, Difficulty, budgetFor, decide } from './expert';
 import BotWorker from './worker?worker&inline';
 
@@ -26,16 +27,16 @@ function getWorker(): Worker | null {
   }
 }
 
-export function askBot(view: PlayerView, diff: Difficulty, seed: number, budget = budgetFor(diff)): Promise<BotAnswer> {
+export function askBot(view: PlayerView, diff: Difficulty, seed: number, budget = budgetFor(diff), include?: Combo | null): Promise<BotAnswer> {
   const w = getWorker();
   if (!w) {
     const t0 = performance.now();
-    const d = decide(view, diff, makeRng(seed), Math.min(budget, 300));
+    const d = decide(view, diff, makeRng(seed), Math.min(budget, 300), 150, include !== undefined ? { include, force: true } : {});
     return Promise.resolve({ ...d, ms: performance.now() - t0 });
   }
   const id = nextId++;
   return new Promise((resolve) => {
     pending.set(id, resolve);
-    w.postMessage({ id, view, diff, seed, budget });
+    w.postMessage({ id, view, diff, seed, budget, include });
   });
 }

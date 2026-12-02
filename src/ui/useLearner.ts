@@ -164,6 +164,7 @@ export function useLearner(rules: Rules) {
     undo: noop,
     canUndo: false,
     askExpert: () => Promise.reject(new Error('n/a')),
+    askCompare: () => Promise.reject(new Error('n/a')),
     mistakes: [],
     coachCard: null,
     dismissCoach: noop,

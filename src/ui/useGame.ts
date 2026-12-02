@@ -293,6 +293,11 @@ export function useGame(settings: Settings, paused = false) {
   }, []);
 
   const askExpert = useCallback(() => expertFor(gRef.current), [expertFor]);
+  /** Evaluate the move I'm considering alongside the expert's (null = pass). */
+  const askCompare = useCallback((mine: Combo | null) => {
+    const st = gRef.current;
+    return askBot(makeView(st.round, st.match, st.rules, HUMAN), 'expert', Math.floor(rngRef.current() * 2 ** 31), 700, mine);
+  }, []);
 
   const resetHandState = () => {
     undoStack.current = [];
@@ -322,7 +327,7 @@ export function useGame(settings: Settings, paused = false) {
 
   return {
     g, error, setError, play, pass, tribute, giveBack, nextHand, newGame, hold,
-    undo, canUndo: practice && undoCount > 0, askExpert, mistakes, coachCard, dismissCoach: () => setCoachCard(null),
+    undo, canUndo: practice && undoCount > 0, askExpert, askCompare, mistakes, coachCard, dismissCoach: () => setCoachCard(null),
     spectator: false as boolean,
   };
 }

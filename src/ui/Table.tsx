@@ -18,7 +18,9 @@ import { COMBO_NAMES, PLACES, T, TERMS, useTx } from './i18n';
 import { GameApi, HUMAN, actor } from './useGame';
 import { describeCombo } from '../ai/describe';
 import { Explanation, explain } from '../ai/explain';
-import { ExpertBubbles, WhyBubble } from './ExplainBubbles';
+import { CompareBubbles, ExpertBubbles, WhyBubble } from './ExplainBubbles';
+import { Comparison, compareMoves } from '../ai/compare';
+import { makeView } from '../engine/view';
 import { Settings } from './settings';
 import { EndScreen } from './EndScreen';
 import { ReviewScreen } from './ReviewScreen';
@@ -140,11 +142,15 @@ export function Table({
   const [menuOpen, setMenuOpen] = useState(false);
   const [reviewOpen, setReviewOpen] = useState(false);
   const [expertExp, setExpertExp] = useState<Explanation | null>(null);
+  const [compare, setCompare] = useState<{ cmp: Comparison; expertCombo: Combo | null } | null>(null);
   const [coachWhy, setCoachWhy] = useState(false);
   const logLenRef = useRef(0);
   logLenRef.current = r.log.length;
   // The expert's bubbles belong to one decision: clear them when play moves on.
-  useEffect(() => setExpertExp(null), [r.log.length, r.phase, g.match.handNumber]);
+  useEffect(() => {
+    setExpertExp(null);
+    setCompare(null);
+  }, [r.log.length, r.phase, g.match.handNumber]);
   useEffect(() => setCoachWhy(false), [game.coachCard]);
   const [coachMin, setCoachMin] = useState(false);
   useEffect(() => {
@@ -368,7 +374,28 @@ export function Table({
     game.play(readings[0]);
     setSelected(new Set());
   };
+  /** Compare the move I'm considering (selected cards, or pass) with the expert's. */
+  const doCompare = () => {
+    const mine = selCards.length ? readings[0] ?? null : null;
+    if (selCards.length && !mine) {
+      setError('Select a legal play first (or nothing, to compare passing)');
+      return;
+    }
+    setNotice('Comparing your idea with the expert…');
+    setExpertExp(null);
+    const at = r.log.length;
+    const view = makeView(r, g.match, g.rules, HUMAN);
+    game
+      .askCompare(mine)
+      .then((ans) => {
+        if (logLenRef.current !== at) return;
+        setNotice(null);
+        setCompare({ cmp: compareMoves(ans, mine, view), expertCombo: ans.combo });
+      })
+      .catch(() => setNotice(null));
+  };
   const doExpert = () => {
+    setCompare(null);
     setNotice('Expert is thinking…');
     const at = r.log.length;
     game
@@ -567,6 +594,17 @@ export function Table({
         <button className={`pill green ${readings.length ? '' : 'off'}`} onClick={doPlay}>
           <T {...TERMS.play} />
         </button>
+        {!real && (readings.length > 0 || (selCards.length === 0 && !leading)) && (
+          <button className="pill teal small" onClick={doCompare} title="Compare what you're thinking with the expert's move">
+            {selCards.length ? 'Compare' : 'Compare pass'}
+            {settings.lang !== 'english' && (
+              <>
+                <br />
+                <span className="zh">对比</span>
+              </>
+            )}
+          </button>
+        )}
         {!real && (
           <button className="pill purple small" onClick={doExpert} title="Expert suggestion">
             Expert
@@ -819,6 +857,13 @@ export function Table({
       )}
 
       {expertExp && !g.result && !real && <ExpertBubbles exp={expertExp} onClose={() => setExpertExp(null)} />}
+      {compare && !g.result && !real && (
+        <CompareBubbles
+          cmp={compare.cmp}
+          onClose={() => setCompare(null)}
+          onUseExpert={() => setSelected(new Set(compare.expertCombo ? compare.expertCombo.cards.map((c) => c.id) : []))}
+        />
+      )}
 
       {g.result && !reviewOpen && <EndScreen game={game} onReview={spectator ? undefined : () => setReviewOpen(true)} />}
       {reviewOpen && <ReviewScreen g={g} mistakes={game.mistakes} onClose={() => setReviewOpen(false)} />}
