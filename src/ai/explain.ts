@@ -1,0 +1,83 @@
+// Turn an expert decision into a plain-English explanation: a short "why" plus full detail.
+
+import { Card, cardPower, isWild } from '../engine/cards';
+import { Combo, isBomb } from '../engine/combos';
+import { describeCombo } from './describe';
+import type { Decision } from './expert';
+import { planHand } from './plan';
+
+export interface Explanation {
+  /** "Expert: pair of 9s 对子" */
+  headline: string;
+  /** 2–4 short points: the reasoning that matters most. */
+  points: string[];
+  /** Why the closest alternatives were not chosen. */
+  whyNot: string[];
+  /** Full detail for "More": every option compared, and the facts used. */
+  options: { label: string; chosen: boolean; reason: string; number: string }[];
+  facts: string[];
+  searched: boolean;
+}
+
+/** Same move = exactly the same cards (or both pass). */
+const ids = (c: Combo | null) => (c ? c.cards.map((x) => x.id).sort((p, q) => p - q).join(',') : 'pass');
+const sameMove = (a: Combo | null, b: Combo | null) => ids(a) === ids(b);
+
+const strongCards = (c: Combo, level: number) =>
+  c.cards.filter((x) => cardPower(x, level) >= 15 || isWild(x, level)).map((x) => (x.rank >= 15 ? (x.rank === 16 ? 'Big Joker' : 'Small Joker') : isWild(x, level) ? 'a wild ★' : 'a level card'));
+
+export function explain(d: Decision, hand: readonly Card[], level: number): Explanation {
+  const plan = planHand(hand, level);
+  const points: string[] = [];
+  points.push(cap(d.reason) + '.');
+
+  const c = d.combo;
+  if (c) {
+    const used = new Set(c.cards.map((x) => x.id));
+    const after = hand.filter((x) => !used.has(x.id));
+    if (after.length === 0) points.push('These are your last cards: you go out.');
+    else {
+      const pa = planHand(after, level);
+      const planned = plan.groups.some((g) => sameMove(g, c));
+      if (planned) points.push(`Your hand needs about ${plan.plays} plays; after this, ${pa.plays}. It's one of your planned groups, so nothing gets broken up.`);
+      else if (pa.score > plan.score - 1) points.push(`It breaks up part of your hand (about ${plan.plays} plays now, ${pa.plays} after), which the expert accepts here for the reason above.`);
+      else points.push(`Your hand needs about ${plan.plays} plays; after this, ${pa.plays}.`);
+      if (isBomb(c)) points.push(pa.bombs ? `Uses a bomb, but you still keep ${pa.bombs} more for later.` : 'Uses your last bomb, so it only makes sense when the trick really matters.');
+      else if (plan.bombs) points.push(`Keeps your ${plan.bombs === 1 ? 'bomb' : `${plan.bombs} bombs`} for later.`);
+      const strong = strongCards(c, level);
+      if (strong.length && !isBomb(c)) points.push(`Spends ${strong.join(', ')}: a strong card you could otherwise save for control.`);
+    }
+  } else {
+    points.push(`Passing keeps all ${hand.length} cards${plan.bombs ? `, including your ${plan.bombs === 1 ? 'bomb' : `${plan.bombs} bombs`}` : ''}.`);
+  }
+
+  // The look-ahead (Monte Carlo) result, if it ran.
+  const chosen = d.alternatives.find((a) => sameMove(a.combo, c));
+  if (d.searched && chosen?.value !== undefined) {
+    const others = d.alternatives.filter((a) => !sameMove(a.combo, c) && a.value !== undefined);
+    const best = others.sort((a, b) => (b.value ?? 0) - (a.value ?? 0))[0];
+    points.push(
+      `Checked by playing out ${d.samples ?? 'many'} possible deals of the hidden cards: this averaged ${fmt(chosen.value)} levels for your team` +
+        (best ? ` (next best, ${describeCombo(best.combo)}: ${fmt(best.value!)}).` : '.'),
+    );
+  }
+
+  // Why not the closest alternatives.
+  const whyNot = d.alternatives
+    .filter((a) => !sameMove(a.combo, c))
+    .slice(0, 2)
+    .map((a) => `Not ${describeCombo(a.combo)}: ${lower(a.reason)}${a.value !== undefined ? ` (${fmt(a.value)} levels)` : ''}.`);
+
+  const options = d.alternatives.map((a) => ({
+    label: describeCombo(a.combo),
+    chosen: sameMove(a.combo, c),
+    reason: a.reason,
+    number: a.value !== undefined ? `${fmt(a.value)} lv` : a.score.toFixed(1),
+  }));
+
+  return { headline: `Expert: ${describeCombo(c)}`, points, whyNot, options, facts: d.facts, searched: d.searched };
+}
+
+const fmt = (x: number) => `${x >= 0 ? '+' : ''}${x.toFixed(2)}`;
+const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+const lower = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);

@@ -11,6 +11,7 @@ import { makeView } from '../engine/view';
 import { simpleBot } from '../ai/simpleBot';
 import { chooseReturn, chooseTribute, scoreMove } from '../ai/expert';
 import { describeCombo } from '../ai/describe';
+import { Explanation, explain } from '../ai/explain';
 import { BotAnswer } from '../ai/client';
 import { loadStats, recordHand, saveStats } from './stats';
 import { askBot } from '../ai/client';
@@ -40,6 +41,8 @@ export interface Mistake {
   /** Estimated cost: levels (Monte Carlo) or heuristic points. */
   diff: number;
   unit: 'levels' | 'points';
+  /** The expert's full reasoning for its move (for the coach's "Why?"). */
+  explanation?: Explanation;
 }
 
 const comboKey = (c: Combo | null) => (c ? `${c.type}:${c.key}:${c.size}` : 'pass');
@@ -236,6 +239,7 @@ export function useGame(settings: Settings, paused = false) {
           reason: ans.reason,
           diff,
           unit,
+          explanation: explain(ans, view.hand, view.level),
         };
         setMistakes((ms) => [...ms, m]);
         if (settingsRef.current.coach) setCoachCard(m);

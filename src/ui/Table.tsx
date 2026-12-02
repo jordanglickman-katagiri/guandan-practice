@@ -17,6 +17,8 @@ export const PLAYLIST_URL = 'https://open.spotify.com/playlist/26xHk0w8Kpcq3eSBj
 import { COMBO_NAMES, PLACES, T, TERMS, useTx } from './i18n';
 import { GameApi, HUMAN, actor } from './useGame';
 import { describeCombo } from '../ai/describe';
+import { Explanation, explain } from '../ai/explain';
+import { ExpertBubbles, WhyBubble } from './ExplainBubbles';
 import { Settings } from './settings';
 import { EndScreen } from './EndScreen';
 import { ReviewScreen } from './ReviewScreen';
@@ -137,13 +139,20 @@ export function Table({
   const [burst, setBurst] = useState<{ text: string; big: boolean; key: number } | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [reviewOpen, setReviewOpen] = useState(false);
+  const [expertExp, setExpertExp] = useState<Explanation | null>(null);
+  const [coachWhy, setCoachWhy] = useState(false);
+  const logLenRef = useRef(0);
+  logLenRef.current = r.log.length;
+  // The expert's bubbles belong to one decision: clear them when play moves on.
+  useEffect(() => setExpertExp(null), [r.log.length, r.phase, g.match.handNumber]);
+  useEffect(() => setCoachWhy(false), [game.coachCard]);
   const [coachMin, setCoachMin] = useState(false);
   useEffect(() => {
     setCoachMin(false);
-    if (!game.coachCard) return;
+    if (!game.coachCard || coachWhy) return; // stays open while you read "Why"
     const t = setTimeout(() => setCoachMin(true), 8000);
     return () => clearTimeout(t);
-  }, [game.coachCard]);
+  }, [game.coachCard, coachWhy]);
   const [trackerOpen, setTrackerOpen] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [flipVisible, setFlipVisible] = useState(true);
@@ -361,12 +370,15 @@ export function Table({
   };
   const doExpert = () => {
     setNotice('Expert is thinking…');
+    const at = r.log.length;
     game
       .askExpert()
       .then((ans) => {
+        if (logLenRef.current !== at) return; // the turn moved on
         if (ans.combo) setSelected(new Set(ans.combo.cards.map((c) => c.id)));
         else setSelected(new Set());
-        setNotice(`Expert: ${describeCombo(ans.combo)}. ${ans.reason}.`);
+        setNotice(null);
+        setExpertExp(explain(ans, myHand, level));
       })
       .catch(() => setNotice(null));
   };
@@ -797,8 +809,16 @@ export function Table({
             You played {tx(game.coachCard.mine)}.{' '}
             {game.coachCard.unit === 'levels' ? `Estimated cost ≈ ${game.coachCard.diff.toFixed(2)} levels.` : ''}
           </div>
+          {game.coachCard.explanation && (
+            <button className="why-more" onClick={() => setCoachWhy((w) => !w)}>
+              {coachWhy ? '▾ Hide why' : '▸ Why?'}
+            </button>
+          )}
+          {coachWhy && game.coachCard.explanation && <WhyBubble exp={game.coachCard.explanation} />}
         </div>
       )}
+
+      {expertExp && !g.result && !real && <ExpertBubbles exp={expertExp} onClose={() => setExpertExp(null)} />}
 
       {g.result && !reviewOpen && <EndScreen game={game} onReview={spectator ? undefined : () => setReviewOpen(true)} />}
       {reviewOpen && <ReviewScreen g={g} mistakes={game.mistakes} onClose={() => setReviewOpen(false)} />}

@@ -106,3 +106,19 @@ describe('played cards are shown in a natural order', () => {
     expect(o.map((c) => `${c.rank}${c.suit}`)).toEqual(['3S', '4D', '9H', '6C', '7S']);
   });
 });
+
+import { explain } from '../src/ai/explain';
+describe('expert explanations', () => {
+  it('explains a move: reason, hand plan, what it keeps, and why not the runner-up', () => {
+    const match = newMatch();
+    const r = startRound(match, DEFAULT_RULES, makeRng(12));
+    const v = makeView(r, match, DEFAULT_RULES, r.turn);
+    const d = decide(v, 'expert', makeRng(3), 1e9, 30);
+    const e = explain(d, v.hand, v.level);
+    expect(e.headline).toMatch(/^Expert: /);
+    expect(e.points.length).toBeGreaterThanOrEqual(2);
+    expect(e.points.some((p) => /plays/.test(p))).toBe(true);
+    expect(e.whyNot.length).toBeGreaterThan(0);
+    expect(e.options.filter((o) => o.chosen)).toHaveLength(1);
+  });
+});
