@@ -170,6 +170,22 @@ describe('one expert decision per turn', () => {
   });
 });
 
+describe('regressions from real games', () => {
+  it("doesn't break a bomb to play a single when a loose single works (level 10, partner has 6)", () => {
+    const r = position({
+      mine: '10H 10H 10S 10C 10D AH AD QS QH QH QC 8H 8H 8C 7S 7D 4C 3S 3C 3D 2S 2H 2C 2C 2D KC',
+      counts: [15, 6, 14],
+      top: { seat: 3, spec: '9S' },
+      level: 10,
+    });
+    const d = decide(view(r), 'expert', makeRng(1), 1e9, 150);
+    expect(d.combo?.type).toBe('single');
+    expect(d.combo?.rank).toBe(13); // the loose K, not a Q from the bomb
+    const q = rankMoves(view(r), 'expert').find((m) => m.combo?.type === 'single' && m.combo.rank === 12)!;
+    expect(q.reason).toMatch(/Breaks up your 4-card bomb of Qs/);
+  });
+});
+
 describe('reading the table', () => {
   it('after a low full house goes unbeaten, leads another full house', () => {
     // Level 9. I led 222+33; all three passed; the lead is mine again.

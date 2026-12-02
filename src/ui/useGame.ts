@@ -215,18 +215,28 @@ export function useGame(settings: Settings, paused = false) {
     (prev: GameState, mine: Combo | null) => {
       if (settingsRef.current.realMatch) return;
       const view = makeView(prev.round, prev.match, prev.rules, HUMAN);
-      expertFor(prev).then((ans) => {
+      expertFor(prev).then(async (ans) => {
         if (comboKey(ans.combo) === comboKey(mine)) return;
         const pick = ans.alternatives.find((a) => comboKey(a.combo) === comboKey(ans.combo));
-        const mineAlt = ans.alternatives.find((a) => comboKey(a.combo) === comboKey(mine));
+        // How much the expert rules prefer their move (negative = they prefer mine).
+        const rulesGap = (pick?.score ?? scoreMove(view, ans.combo)) - scoreMove(view, mine);
+        // Head-to-head: my move vs the expert's, over the same imagined deals.
+        let cmp: BotAnswer | null = null;
+        try {
+          cmp = await askBot(view, 'expert', Math.floor(rngRef.current() * 2 ** 31), 700, mine, { combo: ans.combo });
+        } catch {
+          cmp = null;
+        }
         let diff: number;
         let unit: Mistake['unit'];
-        if (ans.searched && pick?.value !== undefined && mineAlt?.value !== undefined) {
-          diff = pick.value - mineAlt.value;
+        if (cmp?.yours) {
+          diff = -cmp.yours.mean; // expert's advantage, in levels
           unit = 'levels';
-          if (diff < 0.35) return;
+          // Flag only clear mistakes: a real margin, beyond noise, and more if the rules liked my move.
+          const needed = Math.max(0.3, 2 * cmp.yours.se, 0.3 + 0.2 * Math.max(0, -rulesGap));
+          if (diff < needed) return;
         } else {
-          diff = (pick?.score ?? 0) - scoreMove(view, mine);
+          diff = rulesGap;
           unit = 'points';
           if (diff < 2.5) return;
         }

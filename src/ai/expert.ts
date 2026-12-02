@@ -139,6 +139,15 @@ export function rankMoves(v: PlayerView, diff: Difficulty, k = know(v), extra?: 
     let s = 10 - 3 * struct - highCost(c, level, phase);
     let reason = struct > 0.5 ? 'Breaks up your hand structure' : 'Fits your hand plan';
     const bomb = isBomb(c);
+    // Never break a bomb to make a weaker play (unless it clearly saves plays): even when a wild can
+    // rebuild it, you lose bomb strength and flexibility.
+    if (!bomb) {
+      const broken = plan.groups.find((g) => isBomb(g) && g.cards.some((x) => ids.has(x.id)));
+      if (broken && pa.plays >= plan.plays - 1) {
+        s -= 2.5;
+        reason = `Breaks up your ${describeCombo(broken).replace(/ [\u4e00-\u9fff]+$/, '')}`;
+      }
+    }
 
     if (lead) {
       if (bomb) {
@@ -520,7 +529,11 @@ export function decide(v: PlayerView, diff: Difficulty, rng: Rng, budgetMs = 650
     cands.forEach((_, j) => {
       if (j === h) return;
       const a = pairedAdvantage(r, j, h);
-      if (a.mean > 0.08 && a.mean > 2 * a.se && a.mean > bestAdv) {
+      // The look-ahead's stand-in players are simplified, so its errors aren't just noise: the more
+      // the expert rules prefer their move, the bigger the margin needed to overrule them.
+      const gap = Math.max(0, cands[h].score - cands[j].score);
+      const needed = Math.max(0.08, 2 * a.se, 0.1 + 0.2 * gap);
+      if (a.mean > needed && a.mean > bestAdv) {
         bestAdv = a.mean;
         pi = j;
       }

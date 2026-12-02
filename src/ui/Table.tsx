@@ -845,7 +845,7 @@ export function Table({
           <div className="coach-why">{tx(game.coachCard.reason)}.</div>
           <div className="coach-small">
             You played {tx(game.coachCard.mine)}.{' '}
-            {game.coachCard.unit === 'levels' ? `Estimated cost ≈ ${game.coachCard.diff.toFixed(2)} levels.` : ''}
+            {game.coachCard.unit === 'levels' ? `Rough estimate: about ${game.coachCard.diff.toFixed(1)} levels worse.` : ''}
           </div>
           {game.coachCard.explanation && (
             <button className="why-more" onClick={() => setCoachWhy((w) => !w)}>

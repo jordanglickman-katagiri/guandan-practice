@@ -39,10 +39,20 @@ export function explain(d: Decision, hand: readonly Card[], level: number): Expl
     else {
       const pa = planHand(after, level);
       const planned = plan.groups.some((g) => sameMove(g, c));
-      if (planned) points.push(`Your hand needs about ${plan.plays} plays; after this, ${pa.plays}. It's one of your planned groups, so nothing gets broken up.`);
-      else if (pa.score > plan.score - 1) points.push(`It breaks up part of your hand (about ${plan.plays} plays now, ${pa.plays} after), which the expert accepts here for the reason above.`);
-      else points.push(`Your hand needs about ${plan.plays} plays; after this, ${pa.plays}.`);
+      const name = (g: Combo) => describeCombo(g).replace(/ [\u4e00-\u9fff]+$/, '');
+      const broken = plan.groups.filter((g) => !sameMove(g, c) && g.cards.some((x) => used.has(x.id)));
+      const brokenBomb = broken.find(isBomb);
+      if (planned) points.push(`It's one of your planned groups, so nothing gets broken up. Your hand needs about ${plan.plays} plays; after this, ${pa.plays}.`);
+      else if (broken.length) {
+        const what = broken.map(name).join(' and ');
+        points.push(
+          pa.plays < plan.plays
+            ? `It takes cards from your ${what}, but your hand still gets shorter: ${plan.plays} plays now, ${pa.plays} after.`
+            : `It takes cards from your ${what}, so it doesn't bring you closer to going out (still about ${pa.plays} plays).`,
+        );
+      } else points.push(`Your hand needs about ${plan.plays} plays; after this, ${pa.plays}.`);
       if (isBomb(c)) points.push(pa.bombs ? `Uses a bomb, but you still keep ${pa.bombs} more for later.` : 'Uses your last bomb, so it only makes sense when the trick really matters.');
+      else if (brokenBomb) points.push(`Your ${name(brokenBomb)} is no longer intact${pa.bombs >= plan.bombs ? ' (a wild can patch the bomb count back, but that spends your flexibility)' : ''}.`);
       else if (plan.bombs) points.push(`Keeps your ${plan.bombs === 1 ? 'bomb' : `${plan.bombs} bombs`} for later.`);
       const strong = strongCards(c, level);
       if (strong.length && !isBomb(c)) points.push(`Spends ${strong.join(', ')}: a strong card you could otherwise save for control.`);
