@@ -6,12 +6,13 @@ import { useGame } from './ui/useGame';
 import { useLearner } from './ui/useLearner';
 import { LearnerPanel } from './ui/LearnerPanel';
 import { NamesContext } from './ui/names';
+import { HomeScreen } from './ui/HomeScreen';
 import { ClientLobby, HostLobby } from './ui/Lobby';
 import { clearHost, hostSessionExists, useClient, useHost } from './net/useNet';
 import { roomFromHash } from './net/peer';
 import { rotateNames } from './net/view';
 
-type Mode = 'solo' | 'learn' | 'host' | 'join';
+type Mode = 'home' | 'solo' | 'learn' | 'host' | 'join';
 
 export default function App() {
   const [settings, setSettingsState] = useState<Settings>(loadSettings);
@@ -38,22 +39,35 @@ export default function App() {
     window.addEventListener('hashchange', on);
     return () => window.removeEventListener('hashchange', on);
   }, []);
-  const [mode, setMode] = useState<Mode>(() => (room ? 'join' : hostSessionExists() ? 'host' : 'solo'));
+  // The app opens on the home screen (room links and an active hosted game go straight to them).
+  const [mode, setMode] = useState<Mode>(() => (room ? 'join' : hostSessionExists() ? 'host' : 'home'));
   const game = useGame(effective, mode !== 'solo');
   const learner = useLearner(effective.rules);
   const host = useHost(effective, mode === 'host');
   const client = useClient(room, mode === 'join');
 
-  const toggleLearner = () => setMode((m) => (m === 'learn' ? 'solo' : 'learn'));
+  const toggleLearner = () => setMode((m) => (m === 'learn' ? 'home' : 'learn'));
+  const goHome = () => setMode('home');
   const leaveOnline = () => {
     if (mode === 'host') clearHost();
     if (location.hash) history.replaceState(null, '', location.pathname);
-    setMode('solo');
+    setMode('home');
     if (mode === 'join') location.reload(); // drop the connection cleanly
   };
 
   let screen: React.ReactNode;
-  if (mode === 'learn') {
+  if (mode === 'home') {
+    screen = (
+      <HomeScreen
+        game={game}
+        settings={effective}
+        setSettings={setSettings}
+        onPlay={() => setMode('solo')}
+        onLearner={() => setMode('learn')}
+        onFriends={() => setMode('host')}
+      />
+    );
+  } else if (mode === 'learn') {
     screen = (
       <Table
         key="learner"
@@ -61,6 +75,7 @@ export default function App() {
         settings={effective}
         setSettings={setSettings}
         onLearner={toggleLearner}
+        onHome={goHome}
         learnerPanel={<LearnerPanel L={learner} onExit={toggleLearner} />}
       />
     );
@@ -95,7 +110,15 @@ export default function App() {
     );
   } else {
     screen = (
-      <Table key="game" game={game} settings={effective} setSettings={setSettings} onLearner={toggleLearner} onOnline={() => setMode('host')} />
+      <Table
+        key="game"
+        game={game}
+        settings={effective}
+        setSettings={setSettings}
+        onLearner={toggleLearner}
+        onOnline={() => setMode('host')}
+        onHome={goHome}
+      />
     );
   }
 

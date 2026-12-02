@@ -172,11 +172,19 @@ export function compareMoves(d: Decision, mine: Combo | null, v: PlayerView): Co
   let lookahead: string | null = null;
   let outcome: Comparison['outcome'] = same ? 'same' : 'even';
   if (!same) {
+    // How strongly the expert's rules prefer their move (points; negative = they prefer yours).
+    const rulesGap = yourAlt && expAlt ? expAlt.score - yourAlt.score : 3;
     if (d.searched && yourAlt?.value !== undefined && expAlt?.value !== undefined) {
       lookahead = `Look-ahead over ${d.samples ?? 'many'} possible deals of the hidden cards: yours averages ${fmt(yourAlt.value)} levels for your team, the expert's ${fmt(expAlt.value)}.`;
-      const adv = d.yours ? -d.yours.mean : expAlt.value - yourAlt.value;
+      const adv = d.yours ? -d.yours.mean : expAlt.value - yourAlt.value; // expert's advantage
       const se = d.yours?.se ?? 0.15;
-      outcome = Math.abs(adv) < Math.max(0.1, 2 * se) ? 'even' : adv > 0 ? 'expert' : 'you';
+      const noise = Math.max(0.1, 2 * se);
+      // Same safeguard as the expert's own decisions: the look-ahead's stand-in players are
+      // simplified, so it may only overrule a strong rule preference by a clear margin.
+      if (adv > noise) outcome = 'expert';
+      else if (-adv > Math.max(noise, 0.1 + 0.2 * Math.max(0, rulesGap))) outcome = 'you';
+      else if (rulesGap >= 2.5) outcome = 'expert';
+      else outcome = 'even';
     } else if (yourAlt && expAlt) {
       const diff = expAlt.score - yourAlt.score;
       outcome = Math.abs(diff) < 1 ? 'even' : diff > 0 ? 'expert' : 'you';

@@ -5,7 +5,7 @@ import { useNames } from './names';
 import { CardView } from './CardView';
 import { GameState, Mistake } from './useGame';
 import { useTx } from './i18n';
-import { displayOrder } from './Table';
+import { displayOrder } from './order';
 
 const ROLES = ['Me', 'Right opp.', 'Partner', 'Left opp.'];
 

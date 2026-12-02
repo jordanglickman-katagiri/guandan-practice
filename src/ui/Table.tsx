@@ -17,9 +17,11 @@ export const PLAYLIST_URL = 'https://open.spotify.com/playlist/26xHk0w8Kpcq3eSBj
 import { COMBO_NAMES, PLACES, T, TERMS, useTx } from './i18n';
 import { GameApi, HUMAN, actor } from './useGame';
 import { describeCombo } from '../ai/describe';
-import { Explanation, explain } from '../ai/explain';
-import { CompareBubbles, ExpertBubbles, WhyBubble } from './ExplainBubbles';
-import { Comparison, compareMoves } from '../ai/compare';
+import { explain } from '../ai/explain';
+import { AnalysisPage, AnalysisData } from './AnalysisPage';
+import { displayOrder } from './order';
+export { displayOrder };
+import { compareMoves } from '../ai/compare';
 import { makeView } from '../engine/view';
 import { Settings } from './settings';
 import { EndScreen } from './EndScreen';
@@ -57,29 +59,6 @@ function trickActions(log: GameEvent[]) {
 const hintOrder = (a: Combo, b: Combo) =>
   bombStrength(a) - bombStrength(b) || a.size - b.size || a.key - b.key;
 
-/**
- * Order a played combo the way a person lays it down: full house = triple then pair;
- * sequences low to high (A first in A-2-3-4-5); groups strongest first. Wilds sit where
- * the card they stand for would be.
- */
-export function displayOrder(combo: Combo, level: number): Card[] {
-  const eff = (c: Card) => combo.wilds.find((w) => w.cardId === c.id)?.rank ?? c.rank;
-  const isSeq = combo.type === 'straight' || combo.type === 'straightFlush' || combo.type === 'consecutivePairs' || combo.type === 'steelPlate';
-  const suitOrder: Record<string, number> = { S: 0, H: 1, C: 2, D: 3, J: 4 };
-  const tie = (a: Card, b: Card) => suitOrder[a.suit] - suitOrder[b.suit] || a.id - b.id;
-  if (isSeq) {
-    // In A-2-3-4-5 (key 1) the Ace is low.
-    const pos = (c: Card) => (combo.key === 1 && eff(c) === 14 ? 1 : eff(c));
-    return [...combo.cards].sort((a, b) => pos(a) - pos(b) || tie(a, b));
-  }
-  if (combo.type === 'fullHouse') {
-    const triple = combo.rank;
-    return [...combo.cards].sort((a, b) => (eff(a) === triple ? 0 : 1) - (eff(b) === triple ? 0 : 1) || tie(a, b));
-  }
-  // Pairs, triples, bombs, jokers: strongest first.
-  return [...combo.cards].sort((a, b) => cardPower(b, level) - cardPower(a, level) || tie(a, b));
-}
-
 function PlayedCards({ combo, level }: { combo: Combo; level: number }) {
   const tx = useTx();
   const name = COMBO_NAMES[combo.type];
@@ -113,6 +92,7 @@ export function Table({
   onLearner,
   onOnline,
   online,
+  onHome,
 }: {
   game: Game;
   settings: Settings;
@@ -120,6 +100,7 @@ export function Table({
   learnerPanel?: React.ReactNode;
   onLearner?: () => void;
   onOnline?: () => void;
+  onHome?: () => void;
   /** Set during an online game: status chip + leave action. */
   online?: { label: string; status: 'ok' | 'warn'; onLeave: () => void };
 }) {
@@ -141,17 +122,15 @@ export function Table({
   const [burst, setBurst] = useState<{ text: string; big: boolean; key: number } | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [reviewOpen, setReviewOpen] = useState(false);
-  const [expertExp, setExpertExp] = useState<Explanation | null>(null);
-  const [compare, setCompare] = useState<{ cmp: Comparison; expertCombo: Combo | null } | null>(null);
-  const [coachWhy, setCoachWhy] = useState(false);
+  const [analysis, setAnalysis] = useState<AnalysisData | null>(null);
+  const coachWhy = analysis?.kind === 'coach';
   const logLenRef = useRef(0);
   logLenRef.current = r.log.length;
   // The expert's bubbles belong to one decision: clear them when play moves on.
+  // Expert / Compare analysis belongs to one decision: close it when play moves on (coach reviews stay).
   useEffect(() => {
-    setExpertExp(null);
-    setCompare(null);
+    setAnalysis((a) => (a?.kind === 'coach' ? a : null));
   }, [r.log.length, r.phase, g.match.handNumber]);
-  useEffect(() => setCoachWhy(false), [game.coachCard]);
   const [coachMin, setCoachMin] = useState(false);
   useEffect(() => {
     setCoachMin(false);
@@ -382,7 +361,6 @@ export function Table({
       return;
     }
     setNotice('Comparing your idea with the expert…');
-    setExpertExp(null);
     const at = r.log.length;
     const view = makeView(r, g.match, g.rules, HUMAN);
     game
@@ -390,12 +368,20 @@ export function Table({
       .then((ans) => {
         if (logLenRef.current !== at) return;
         setNotice(null);
-        setCompare({ cmp: compareMoves(ans, mine, view), expertCombo: ans.combo });
+        setAnalysis({
+          kind: 'compare',
+          exp: explain(ans, myHand, level),
+          cmp: compareMoves(ans, mine, view),
+          expertCombo: ans.combo,
+          mineCombo: mine,
+          top: r.lastPlay,
+          hand: myHand,
+          level,
+        });
       })
       .catch(() => setNotice(null));
   };
   const doExpert = () => {
-    setCompare(null);
     setNotice('Expert is thinking…');
     const at = r.log.length;
     game
@@ -405,7 +391,7 @@ export function Table({
         if (ans.combo) setSelected(new Set(ans.combo.cards.map((c) => c.id)));
         else setSelected(new Set());
         setNotice(null);
-        setExpertExp(explain(ans, myHand, level));
+        setAnalysis({ kind: 'expert', exp: explain(ans, myHand, level), expertCombo: ans.combo, top: r.lastPlay, hand: myHand, level });
       })
       .catch(() => setNotice(null));
   };
@@ -848,27 +834,45 @@ export function Table({
             {game.coachCard.unit === 'levels' ? `Rough estimate: about ${game.coachCard.diff.toFixed(1)} levels worse.` : ''}
           </div>
           {game.coachCard.explanation && (
-            <button className="why-more" onClick={() => setCoachWhy((w) => !w)}>
-              {coachWhy ? '▾ Hide why' : '▸ Why?'}
+            <button
+              className="why-more"
+              onClick={() =>
+                setAnalysis({
+                  kind: 'coach',
+                  exp: game.coachCard!.explanation!,
+                  expertCombo: game.coachCard!.expertCombo,
+                  mineCombo: game.coachCard!.mineCombo,
+                  mineLabel: game.coachCard!.mine,
+                  top: game.coachCard!.top ?? null,
+                  level,
+                })
+              }
+            >
+              {tx('▸ Why? Open the full analysis')}
             </button>
           )}
-          {coachWhy && game.coachCard.explanation && <WhyBubble exp={game.coachCard.explanation} />}
         </div>
       )}
 
-      {expertExp && !g.result && !real && <ExpertBubbles exp={expertExp} onClose={() => setExpertExp(null)} />}
-      {compare && !g.result && !real && (
-        <CompareBubbles
-          cmp={compare.cmp}
-          onClose={() => setCompare(null)}
-          onUseExpert={() => setSelected(new Set(compare.expertCombo ? compare.expertCombo.cards.map((c) => c.id) : []))}
+      {analysis && !real && (!g.result || analysis.kind === 'coach') && (
+        <AnalysisPage
+          data={analysis}
+          onClose={() => setAnalysis(null)}
+          onUseExpert={
+            analysis.kind === 'coach'
+              ? undefined
+              : () => {
+                  setSelected(new Set(analysis.expertCombo ? analysis.expertCombo.cards.map((c) => c.id) : []));
+                  setAnalysis(null);
+                }
+          }
         />
       )}
 
       {g.result && !reviewOpen && <EndScreen game={game} onReview={spectator ? undefined : () => setReviewOpen(true)} />}
       {reviewOpen && <ReviewScreen g={g} mistakes={game.mistakes} onClose={() => setReviewOpen(false)} />}
       {menuOpen && (
-        <Menu game={game} settings={settings} setSettings={setSettings} onClose={() => setMenuOpen(false)} onLearner={onLearner} onOnline={onOnline} online={!!online} />
+        <Menu game={game} settings={settings} setSettings={setSettings} onClose={() => setMenuOpen(false)} onLearner={onLearner} onOnline={onOnline} online={!!online} onHome={onHome} />
       )}
     </div>
   );

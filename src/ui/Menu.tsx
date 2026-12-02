@@ -83,6 +83,8 @@ export function Menu({
   onLearner,
   onOnline,
   online,
+  onHome,
+  initialTab = 'main',
 }: {
   game: GameApi;
   settings: Settings;
@@ -91,8 +93,10 @@ export function Menu({
   onLearner?: () => void;
   onOnline?: () => void;
   online?: boolean;
+  onHome?: () => void;
+  initialTab?: Tab;
 }) {
-  const [tab, setTab] = useState<Tab>('main');
+  const [tab, setTab] = useState<Tab>(initialTab);
   const tx = useTx();
   const [confirmNew, setConfirmNew] = useState(false);
   const rule = (k: keyof Rules) => (v: boolean) => setSettings({ ...settings, rules: { ...settings.rules, [k]: v } });
@@ -102,6 +106,17 @@ export function Menu({
       <div className="menu" onClick={(e) => e.stopPropagation()}>
         {tab === 'main' && (
           <>
+            {onHome && (
+              <button
+                className="menu-item"
+                onClick={() => {
+                  onHome();
+                  onClose();
+                }}
+              >
+                {tx('Home 首页')}
+              </button>
+            )}
             {!online && (
               <button
                 className="menu-item"
@@ -222,8 +237,8 @@ export function Menu({
               value={settings.rules.tributeFromPartner}
               onChange={rule('tributeFromPartner')}
             />
-            <button className="menu-item close" onClick={() => setTab('main')}>
-              Back
+            <button className="menu-item close" onClick={() => (initialTab === 'settings' ? onClose() : setTab('main'))}>
+              {initialTab === 'settings' ? 'Done' : 'Back'}
             </button>
           </div>
         )}

@@ -43,6 +43,8 @@ export interface Mistake {
   unit: 'levels' | 'points';
   /** The expert's full reasoning for its move (for the coach's "Why?"). */
   explanation?: Explanation;
+  mineCombo?: Combo | null;
+  top?: { seat: number; combo: Combo } | null;
 }
 
 const comboKey = (c: Combo | null) => (c ? `${c.type}:${c.key}:${c.size}` : 'pass');
@@ -250,6 +252,8 @@ export function useGame(settings: Settings, paused = false) {
           diff,
           unit,
           explanation: explain(ans, view.hand, view.level),
+          mineCombo: mine,
+          top: prev.round.lastPlay,
         };
         setMistakes((ms) => [...ms, m]);
         if (settingsRef.current.coach) setCoachCard(m);

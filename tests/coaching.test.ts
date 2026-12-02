@@ -1,3 +1,4 @@
+import { compareMoves } from '../src/ai/compare';
 import { describe, expect, it } from 'vitest';
 import { analyze } from '../src/engine/combos';
 import { GameEvent } from '../src/engine/round';
@@ -120,5 +121,27 @@ describe('expert explanations', () => {
     expect(e.points.some((p) => /plays/.test(p))).toBe(true);
     expect(e.whyNot.length).toBeGreaterThan(0);
     expect(e.options.filter((o) => o.chosen)).toHaveLength(1);
+  });
+});
+
+describe('compare verdicts stay consistent with the expert rules', () => {
+  it("doesn't call an early bomb better just because the look-ahead flatters it", () => {
+    const match = newMatch();
+    const r = startRound(match, DEFAULT_RULES, makeRng(77));
+    const v = makeView(r, match, DEFAULT_RULES, r.turn);
+    const fake = {
+      combo: null,
+      reason: 'Pass and keep your cards',
+      searched: true,
+      facts: [],
+      samples: 150,
+      alternatives: [
+        { combo: null, reason: 'Pass and keep your cards', score: 8.5, value: -1.04 },
+        { combo: { type: 'bomb', key: 5, size: 4, cards: v.hand.slice(0, 4), wilds: [] }, reason: 'Bomb is expensive here', score: 3.5, value: -0.68 },
+      ],
+      yours: { mean: 0.36, se: 0.1 },
+    } as any;
+    const cmp = compareMoves(fake, fake.alternatives[1].combo, v);
+    expect(cmp.outcome).toBe('expert');
   });
 });

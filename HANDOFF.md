@@ -31,6 +31,15 @@ All 5 milestones from the build spec are complete, plus **Learner Mode** (user r
   To test locally: run a PeerJS server on 127.0.0.1:9000 path /myapp and set
   localStorage `guandan.peerserver` = {"host":"127.0.0.1","port":9000,"path":"/myapp","secure":false}.
 
+## Round 4 (coaching + navigation)
+- Played combos display in natural order (full house triple→pair, sequences low→high).
+- Expert / Compare / coach "Why?" open a full-screen Analysis page (src/ui/AnalysisPage.tsx): expert move vs
+  your idea, verdict, strategy differences with principles, every option, facts, your hand highlighted.
+- One expert decision per turn (cached); Compare pins it and evaluates the player's move head-to-head.
+- Safeguards: the look-ahead may overrule the expert rules only by a margin that grows with the rules' preference
+  (decide, coach and Compare verdict all use this); breaking a bomb for a weaker play is penalised.
+- Home screen (src/ui/HomeScreen.tsx) on launch: Continue/Play, New match, Learner, Friends, Rules, Stats, Settings.
+
 ## How to resume in a new session
 1. Unzip the latest backup (or clone from GitHub once pushed).
 2. `npm install`, then `npm test` and `npm run dev`.
