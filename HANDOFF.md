@@ -70,7 +70,9 @@ All 5 milestones from the build spec are complete, plus **Learner Mode** (user r
 - Explanations mention when the expert's move breaks one of your groups, and bombs before → after.
 - Play styles (expert.ts `Style`): aggressive / patient / defender ("Blocker") / teamPlayer, small nudges to rule
   scores; each match the opponents get two different styles (Settings → Bot styles: Varied / All standard).
-  Each style was A/B tested against standard bots before shipping (see commit message for numbers).
+  A/B vs standard (192 hands each, 100ms budget): aggressive 105/192 hands, levels 228–187; defender 106/192,
+  220–180; teamPlayer 101/192, 206–186. 'patient' failed twice (49% over 395 hands, 396–421) and is not used.
+  Bomb-loss rule vs baseline: 211/395 hands, levels 450–382.
 
 ## How to resume in a new session
 1. Unzip the latest backup (or clone from GitHub once pushed).

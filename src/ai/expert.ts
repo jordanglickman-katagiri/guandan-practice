@@ -22,7 +22,8 @@ export type Difficulty = 'casual' | 'strong' | 'expert';
  * They mostly decide between moves the rules already rate as close; clear decisions don't change.
  */
 export type Style = 'balanced' | 'aggressive' | 'patient' | 'defender' | 'teamPlayer';
-export const STYLES: Style[] = ['aggressive', 'patient', 'defender', 'teamPlayer'];
+// 'patient' is kept in the code but not used: in A/B tests it played slightly worse than standard.
+export const STYLES: Style[] = ['aggressive', 'defender', 'teamPlayer'];
 
 /** Thinking time per searched move (ms). */
 export const budgetFor = (_d: Difficulty) => 650;
