@@ -3,6 +3,10 @@ import { makeRng } from '../engine/cards';
 import { PlayerView } from '../engine/view';
 import { Combo } from '../engine/combos';
 import { Decision, Difficulty, budgetFor, decide } from './expert';
+import { HandReview, reviewHand } from './review';
+import { RoundState } from '../engine/round';
+import { HandResult } from '../engine/match';
+import { Rules } from '../engine/rules';
 import BotWorker from './worker?worker&inline';
 
 export type BotAnswer = Decision & { ms: number };
@@ -10,6 +14,18 @@ export type BotAnswer = Decision & { ms: number };
 let worker: Worker | null = null;
 let nextId = 1;
 const pending = new Map<number, (a: BotAnswer) => void>();
+const pendingReview = new Map<number, { resolve: (r: HandReview) => void; reject: (e: Error) => void }>();
+
+/** Analyse a finished hand (turning points) in the background. */
+export function askReview(round: RoundState, result: HandResult, rules: Rules): Promise<HandReview> {
+  const w = getWorker();
+  if (!w) return Promise.resolve(reviewHand(round, result, rules));
+  const id = nextId++;
+  return new Promise((resolve, reject) => {
+    pendingReview.set(id, { resolve, reject });
+    w.postMessage({ id, review: { round, result, rules } });
+  });
+}
 
 function getWorker(): Worker | null {
   if (worker) return worker;
@@ -17,6 +33,13 @@ function getWorker(): Worker | null {
     worker = new BotWorker();
     worker.onmessage = (e) => {
       const { id, error, ...ans } = e.data;
+      const rv = pendingReview.get(id);
+      if (rv) {
+        pendingReview.delete(id);
+        if (error) rv.reject(new Error(error));
+        else rv.resolve(ans.review);
+        return;
+      }
       const res = pending.get(id);
       pending.delete(id);
       if (res) res(error ? { combo: null, reason: 'error', searched: false, alternatives: [], facts: [], ms: 0 } : (ans as BotAnswer));

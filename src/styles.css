@@ -714,3 +714,41 @@ button { font-family: inherit; cursor: pointer; }
 .home-tile:disabled { opacity: 0.5; }
 .ht-icon { font-size: 20px; }
 @media (max-width: 600px) { .home { grid-template-columns: 1fr; } }
+
+/* turning points */
+.tp-summary p { margin: 2px 0; max-width: 75ch; }
+.tp-summary .tp-bullet { padding-left: 8px; }
+.tp-chart { background: #fff; border-radius: 10px; padding: 6px; margin: 8px 0; max-width: 820px; }
+.tp-chart svg { width: 100%; height: auto; display: block; }
+.tp-grid { stroke: #e3e8f0; stroke-width: 1; }
+.tp-zero { stroke: #9aa5b8; stroke-width: 1.5; stroke-dasharray: 4 3; }
+.tp-axis { font-size: 11px; fill: #5c667a; }
+.tp-line { fill: none; stroke: #1c4fa8; stroke-width: 2; stroke-linejoin: round; }
+.tp-area-up { fill: rgba(47, 158, 68, 0.14); }
+.tp-area-down { fill: rgba(224, 49, 49, 0.12); }
+.tp-cross { stroke: #1d2433; stroke-width: 1; opacity: 0.5; }
+.tp-marker circle { stroke: #fff; stroke-width: 2; }
+.tp-marker text { font-size: 11px; font-weight: 900; fill: #fff; pointer-events: none; }
+.tp-mistake circle, .tp-card.tp-mistake .tp-badge { fill: #e03131; background: #e03131; }
+.tp-hind circle, .tp-card.tp-hind .tp-badge { fill: #868e96; background: #868e96; }
+.tp-against circle, .tp-card.tp-against .tp-badge { fill: #e8590c; background: #e8590c; }
+.tp-for circle, .tp-card.tp-for .tp-badge, .tp-good circle, .tp-card.tp-good .tp-badge { fill: #2f9e44; background: #2f9e44; }
+.tp-tip { font-size: 12px; color: #1d2433; padding: 2px 4px; min-height: 18px; }
+.tp-how { font-size: 11px; color: #5c667a; max-width: 75ch; }
+.tp-card { background: #fff; border-radius: 10px; padding: 6px 10px; margin: 8px 0; border-left: 5px solid #ccd; max-width: 820px; }
+.tp-card.tp-mistake { border-left-color: #e03131; }
+.tp-card.tp-hind { border-left-color: #868e96; }
+.tp-card.tp-against { border-left-color: #e8590c; }
+.tp-card.tp-for, .tp-card.tp-good { border-left-color: #2f9e44; }
+.tp-card-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.tp-badge { width: 18px; height: 18px; border-radius: 50%; color: #fff; font-weight: 900; font-size: 11px; display: inline-grid; place-items: center; }
+.tp-move { color: #5c667a; font-size: 12px; }
+.tp-proj { margin-left: auto; font-variant-numeric: tabular-nums; font-size: 12px; font-weight: 700; color: #1d2433; }
+.tp-sit { font-size: 12px; color: #5c667a; margin: 2px 0; }
+.tp-head { font-size: 13px; }
+.tp-note { font-size: 12px; color: #5c667a; font-style: italic; margin-top: 2px; }
+.tp-why { margin-top: 4px; display: grid; gap: 6px; }
+.tp-why p { margin: 0; }
+.tp-wait { display: flex; align-items: center; gap: 8px; color: #5c667a; }
+.tp-spinner { width: 14px; height: 14px; border-radius: 50%; border: 2px solid #c5d0e6; border-top-color: #1c4fa8; animation: spin 0.8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }

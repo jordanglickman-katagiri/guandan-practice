@@ -5,6 +5,7 @@ import { useNames } from './names';
 import { CardView } from './CardView';
 import { GameState, Mistake } from './useGame';
 import { useTx } from './i18n';
+import { TurningPoints } from './TurningPoints';
 import { displayOrder } from './order';
 
 const ROLES = ['Me', 'Right opp.', 'Partner', 'Left opp.'];
@@ -29,7 +30,12 @@ export function ReviewScreen({ g, mistakes, onClose }: { g: GameState; mistakes:
       </div>
 
       <section>
-        <h2>My biggest mistakes</h2>
+        <h2>{tx('Turning points 关键时刻')}</h2>
+        <TurningPoints g={g} />
+      </section>
+
+      <section>
+        <h2>{tx('Coach notes during the hand')}</h2>
         {worst.length === 0 && <p>No meaningful mistakes flagged by the coach this hand. Nicely played!</p>}
         {worst.map((m, i) => (
           <div key={i} className="mistake">

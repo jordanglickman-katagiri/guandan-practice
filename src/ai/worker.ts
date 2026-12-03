@@ -3,6 +3,15 @@ import { makeRng } from '../engine/cards';
 import { PlayerView } from '../engine/view';
 import { Combo } from '../engine/combos';
 import { Difficulty, decide } from './expert';
+import { reviewHand } from './review';
+import { RoundState } from '../engine/round';
+import { HandResult } from '../engine/match';
+import { Rules } from '../engine/rules';
+
+export interface ReviewRequest {
+  id: number;
+  review: { round: RoundState; result: HandResult; rules: Rules };
+}
 
 export interface BotRequest {
   id: number;
@@ -17,7 +26,16 @@ export interface BotRequest {
   hasPin?: boolean;
 }
 
-self.onmessage = (e: MessageEvent<BotRequest>) => {
+self.onmessage = (e: MessageEvent<BotRequest | ReviewRequest>) => {
+  if ('review' in e.data) {
+    const { id, review } = e.data;
+    try {
+      postMessage({ id, review: reviewHand(review.round, review.result, review.rules) });
+    } catch (err) {
+      postMessage({ id, error: String(err) });
+    }
+    return;
+  }
   const { id, view, diff, seed, budget, include, pin, hasPin } = e.data;
   const t0 = performance.now();
   try {

@@ -40,6 +40,17 @@ All 5 milestones from the build spec are complete, plus **Learner Mode** (user r
   (decide, coach and Compare verdict all use this); breaking a bomb for a weaker play is penalised.
 - Home screen (src/ui/HomeScreen.tsx) on launch: Continue/Play, New match, Learner, Friends, Rules, Stats, Settings.
 
+## Round 5 (bot play + learning)
+- Spending strong cards: price scales with control surplus (bombs + unbeatable combos vs plays) and is lower for
+  unbeatable plays. Partner: take a low lead from partner (送牌) when you're the stronger hand, overtake when the
+  next opponent (≤6 cards) would beat partner cheaply, or when it lets you run out. A/B: 55% hands, 331–259 levels.
+- Explanations list controls, what each opponent has passed on, and the unseen cards that could beat a move.
+- Hand review "Turning points" (src/ai/review.ts, runs in the worker): replays the hand with all cards known,
+  projects the result from every moment (expert-rule play-outs with common random numbers), and marks
+  mistakes (the expert's own move was clearly better), hindsight-only moments, swings by others, and good plays.
+- Phone layout: classic corners in played rows, partner pile placed by measured seat width, cards sized so the
+  tallest hand column stays readable.
+
 ## How to resume in a new session
 1. Unzip the latest backup (or clone from GitHub once pushed).
 2. `npm install`, then `npm test` and `npm run dev`.

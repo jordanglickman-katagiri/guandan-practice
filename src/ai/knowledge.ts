@@ -2,7 +2,7 @@
 // which cards could still beat a combo, and light "reads" from passes.
 // Built only from a PlayerView.
 
-import { Card, DECK, cardPower, isWild } from '../engine/cards';
+import { Card, DECK, cardPower, isWild, rankLabel } from '../engine/cards';
 import { Combo, beats } from '../engine/combos';
 import { partnerOf, teamOf } from '../engine/rules';
 import { PlayerView } from '../engine/view';
@@ -252,3 +252,26 @@ export const anyBombPossible = (k: Knowledge, level: number) => {
   const { byRank, wilds } = unseenCounts(k, level);
   return byRank.some((n, r) => r >= 2 && r <= 14 && n + wilds >= 4) || (byRank[15] === 2 && byRank[16] === 2);
 };
+
+/**
+ * The unseen cards that could beat a single / pair / triple / full house of this strength,
+ * e.g. "A×2, level 7s×3 (incl. 1 wild), Big Joker×1". Empty string = nothing (only a bomb).
+ */
+export function beatersOut(c: Combo, k: Knowledge, level: number): string | null {
+  if (!['single', 'pair', 'triple', 'fullHouse'].includes(c.type)) return null;
+  const need = c.type === 'single' ? 1 : c.type === 'pair' ? 2 : 3;
+  const { byRank, wilds } = unseenCounts(k, level);
+  const pw = (r: number) => (r === 16 ? 17 : r === 15 ? 16 : r === level ? 15 : r);
+  const name = (r: number) => (r === 16 ? 'Big Joker' : r === 15 ? 'Small Joker' : r === level ? `level ${rankLabel(r)}s` : rankLabel(r));
+  const parts: string[] = [];
+  for (const r of [16, 15, level, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2]) {
+    if (r !== level && r < 15 && r === level) continue;
+    if (pw(r) <= c.key) continue;
+    if (r >= 15 && need === 3) continue;
+    const n = byRank[r] + (r === level ? wilds : 0);
+    const usable = r >= 15 ? byRank[r] : byRank[r] + (r === level ? 0 : wilds);
+    if (n === 0 || usable < need) continue;
+    parts.push(`${name(r)}×${n}`);
+  }
+  return [...new Set(parts)].join(', ');
+}

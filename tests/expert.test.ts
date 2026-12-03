@@ -186,6 +186,29 @@ describe('regressions from real games', () => {
   });
 });
 
+describe('partnership', () => {
+  it("takes partner's low lead (送牌) when I'm the much stronger hand", () => {
+    // Partner (12 cards) led a low single; my hand is short and clean: pair, full house, loose 9.
+    const r = position({ mine: '9S KS KD 7S 7D 7C 4S 4D', counts: [13, 12, 14], top: { seat: 2, spec: '3S' } });
+    const d = decide(view(r), 'strong', makeRng(3));
+    expect(d.combo).not.toBeNull();
+    expect(d.combo!.type).toBe('single');
+    expect(d.reason).toMatch(/hand you the lead/);
+  });
+
+  it('still lets a partner with few cards keep the lead', () => {
+    const r = position({ mine: '9S KS KD 7S 7D 7C 4S 4D', counts: [13, 5, 14], top: { seat: 2, spec: '3S' } });
+    expect(decide(view(r), 'strong', makeRng(3)).combo).toBeNull();
+  });
+
+  it('explains what is still out', () => {
+    const r = position({ mine: '9S KS KD 7S 7D 7C 4S 4D', counts: [13, 12, 14], top: { seat: 1, spec: '3S' } });
+    const d = decide(view(r), 'strong', makeRng(3));
+    expect(d.facts.some((f) => /My controls:/.test(f))).toBe(true);
+    expect(d.facts.some((f) => /still out that could beat|Nothing still out/.test(f))).toBe(true);
+  });
+});
+
 describe('reading the table', () => {
   it('after a low full house goes unbeaten, leads another full house', () => {
     // Level 9. I led 222+33; all three passed; the lead is mine again.

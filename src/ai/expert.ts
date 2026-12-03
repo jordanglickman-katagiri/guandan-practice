@@ -9,7 +9,7 @@ import { Action, playAction } from '../engine/round';
 import { partnerOf, teamOf } from '../engine/rules';
 import { returnOptions, tributeOptions } from '../engine/tribute';
 import { PlayerView } from '../engine/view';
-import { Knowledge, anyBombPossible, handCanBeat, isBoss, know, shownCantBeat } from './knowledge';
+import { Knowledge, anyBombPossible, beatersOut, handCanBeat, isBoss, know, shownCantBeat } from './knowledge';
 import { describeCombo } from './describe';
 import { Plan, planHand } from './plan';
 import { MatchCtx, RState, playout, step } from './rollout';
@@ -118,6 +118,18 @@ export function rankMoves(v: PlayerView, diff: Difficulty, k = know(v), extra?: 
   const phase = hand.length > 15 ? 2.2 : hand.length > 8 ? 1.4 : 0.9;
   const bossCount = smart ? plan.groups.filter((g) => !isBomb(g) && isBoss(g, k, level)).length : 0;
   const countingOut = plan.plays - plan.bombs <= bossCount + 1;
+  // Control cards (bombs + combos nobody can beat) vs what the hand needs: a surplus means you can
+  // afford to spend a strong card to take the lead (控牌: 4–5 controls is a normal hand).
+  const controlSurplus = smart ? bossCount + plan.bombs - Math.ceil(plan.plays / 3) : 0;
+  const spendMult = controlSurplus >= 1 ? 0.55 : 1;
+  // Did my partner lead this trick (nobody else has played on it)? A low lead can be a feed (送牌).
+  const playsThisTrick: number[] = [];
+  for (let i = v.log.length - 1; i >= 0; i--) {
+    const e = v.log[i];
+    if (e.kind === 'trickEnd') break;
+    if (e.kind === 'play') playsThisTrick.push(e.seat);
+  }
+  const partnerLed = playsThisTrick.length === 1 && playsThisTrick[0] === partner;
   // Attacker = the partner more likely to finish first (fewer plays). Partner estimate from card count.
   const partnerPlays = partnerIn ? counts[partner] / 2.8 : 99;
   const attacker = plan.score <= partnerPlays;
@@ -136,7 +148,10 @@ export function rankMoves(v: PlayerView, diff: Difficulty, k = know(v), extra?: 
     const pa = planHand(after, level);
     const progress = plan.score - pa.score; // 1 = a clean planned play
     const struct = Math.max(0, 1 - progress);
-    let s = 10 - 3 * struct - highCost(c, level, phase);
+    const boss = smart && !isBomb(c) && isBoss(c, k, level);
+    // Strong cards cost less to spend when you hold spare controls, or when the play can't be beaten.
+    const hc = highCost(c, level, phase * spendMult * (boss ? 0.7 : 1));
+    let s = 10 - 3 * struct - hc;
     let reason = struct > 0.5 ? 'Breaks up your hand structure' : 'Fits your hand plan';
     const bomb = isBomb(c);
     // Never break a bomb to make a weaker play (unless it clearly saves plays): even when a wild can
@@ -216,16 +231,30 @@ export function rankMoves(v: PlayerView, diff: Difficulty, k = know(v), extra?: 
         else if (
           smart &&
           nextIsOpp &&
-          counts[nextSeat] <= (nextSeat === runner ? 7 : 4) &&
+          counts[nextSeat] <= (nextSeat === runner ? 7 : 6) &&
           !isBoss(top!.combo, k, level) &&
-          (isBoss(c, k, level) || nextSeat === runner) &&
+          (boss || nextSeat === runner || (counts[nextSeat] <= 4 && keyNorm(c) >= 0.7)) &&
           !bomb
         ) {
-          s += 6;
-          reason = "Partner's play is too weak to hold: take over";
-        } else if (smart && attacker && pa.plays <= 2 && !bomb) {
-          s += 4;
-          reason = 'Take the lead to finish';
+          s += counts[nextSeat] <= 4 ? 6 : 4.5;
+          reason = `Partner's play won't hold against the next opponent (${counts[nextSeat]} cards): take over`;
+        } else if (smart && !bomb && pa.plays - pa.bombs <= pa.groups.filter((g) => !isBomb(g) && isBoss(g, k, level)).length + 1 && pa.plays <= 4) {
+          s += 5;
+          reason = 'Take the lead: you can run out from here';
+        } else if (
+          smart &&
+          partnerLed &&
+          !bomb &&
+          !isBomb(top!.combo) &&
+          keyNorm(top!.combo) < 0.4 &&
+          struct === 0 &&
+          hc < 1 &&
+          (attacker || counts[partner] > plan.plays * 2.5) &&
+          counts[partner] > 6
+        ) {
+          // 送牌: a low lead from partner when you're the stronger hand is a hand-off of the lead.
+          s += 5.5;
+          reason = 'Partner led low to hand you the lead (送牌): take it with a card you need to shed anyway';
         }
       } else {
         // Opponent holds the trick.
@@ -270,7 +299,8 @@ export function rankMoves(v: PlayerView, diff: Difficulty, k = know(v), extra?: 
     let ps = 8.5;
     let reason = 'Pass and keep your cards';
     if (top!.seat === partner) {
-      ps = 12;
+      const fed = smart && partnerLed && !isBomb(top!.combo) && keyNorm(top!.combo) < 0.4 && attacker && counts[partner] > 6;
+      ps = fed ? 10 : 12;
       reason = k.out[partner] ? 'Pass so your partner’s lead passes to you (接风)' : 'Let your partner keep the trick';
     } else if (minOpp >= 15) reason = 'Save your strength: opponents still have many cards';
     moves.push({ combo: null, score: ps, reason });
@@ -482,6 +512,21 @@ function factsFor(v: PlayerView, k: Knowledge): string[] {
     const who = rel(v.seat, t.seat);
     f.push(`To beat: ${who}'s ${describeCombo(t.combo)}${isBoss(t.combo, k, level) ? ' (only a bomb can beat it)' : ''}.`);
   } else f.push('I am leading: any combo is allowed.');
+  // Control cards: bombs + combos nobody can beat (given everything played so far).
+  const bosses = plan.groups.filter((g) => !isBomb(g) && isBoss(g, k, level));
+  f.push(
+    `My controls: ${plan.bombs} bomb${plan.bombs === 1 ? '' : 's'}` +
+      (bosses.length ? ` + ${bosses.length} unbeatable (${bosses.map((g) => describeCombo(g).replace(/ [\u4e00-\u9fff]+$/, '')).join(', ')})` : '') +
+      `, for a hand of about ${plan.plays} plays.`,
+  );
+  // What opponents have shown they can't beat (passes / bombing instead).
+  const opps = [(v.seat + 1) % 4, (v.seat + 3) % 4].filter((o) => !k.out[o]);
+  for (const o of opps) {
+    const m = k.floors.get(o);
+    if (!m?.size) continue;
+    const list = [...m.entries()].map(([tk, fl]) => `${tk.split(':')[0].replace(/([A-Z])/g, ' $1').toLowerCase()} above ${fl.key}`);
+    f.push(`${rel(v.seat, o)} has passed on: ${list.slice(0, 4).join('; ')}.`);
+  }
   if (k.out[partnerOf(v.seat)]) f.push('Partner is already out.');
   const out = v.finished.map((s, i) => `${rel(v.seat, s)} ${['1st', '2nd', '3rd'][i]}`);
   if (out.length) f.push(`Finished: ${out.join(', ')}.`);
@@ -548,11 +593,15 @@ export function decide(v: PlayerView, diff: Difficulty, rng: Rng, budgetMs = 650
       value: x.value,
     }));
     facts.push(`Simulated ${r.samples} possible deals of the hidden cards and played each one out.`);
+    const outP = cands[pi].combo ? beatersOut(cands[pi].combo!, k, v.level) : null;
+    if (outP !== null) facts.push(outP ? `Cards still out that could beat ${describeCombo(cands[pi].combo)}: ${outP} (plus any bomb).` : `Nothing still out can beat ${describeCombo(cands[pi].combo)} except a bomb.`);
     const yi = yourMove ? cands.indexOf(yourMove) : -1;
     const yours = yi >= 0 ? pairedAdvantage(r, yi, pi) : undefined;
     return { combo: pick.combo, reason: pick.reason, searched: true, alternatives, facts, samples: r.samples, yours };
   }
   const m = softPick(moves, diff === 'strong' ? 0.25 : 0.1, rng);
+  const outM = m.combo ? beatersOut(m.combo, k, v.level) : null;
+  if (outM !== null) facts.push(outM ? `Cards still out that could beat ${describeCombo(m.combo)}: ${outM} (plus any bomb).` : `Nothing still out can beat ${describeCombo(m.combo)} except a bomb.`);
   return { combo: m.combo, reason: m.reason, searched: false, alternatives: alts(moves), facts };
 }
 
