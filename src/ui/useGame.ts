@@ -9,7 +9,7 @@ import { RoundState, applyAction, giveReturn, giveTribute, playAction, startRoun
 import { Rules } from '../engine/rules';
 import { makeView } from '../engine/view';
 import { simpleBot } from '../ai/simpleBot';
-import { chooseReturn, chooseTribute, scoreMove } from '../ai/expert';
+import { STYLES, Style, chooseReturn, chooseTribute, scoreMove } from '../ai/expert';
 import { describeCombo } from '../ai/describe';
 import { Explanation, explain } from '../ai/explain';
 import { BotAnswer } from '../ai/client';
@@ -29,6 +29,8 @@ export interface GameState {
   rules: Rules;
   /** Identifies the match (for stats de-duplication). */
   id?: string;
+  /** Each bot's play style for this match (by seat). */
+  styles?: Style[];
 }
 
 /** A coach-flagged move. */
@@ -76,9 +78,19 @@ function saveGame(g: GameState) {
   }
 }
 
+/** Opponents get two different styles; the partner gets one of all styles (including standard). */
+export function pickStyles(rng: Rng): Style[] {
+  const pool = [...STYLES];
+  const take = (list: Style[]) => list.splice(Math.floor(rng() * list.length), 1)[0];
+  const right = take(pool);
+  const left = take(pool);
+  const partner = take([...pool, 'balanced']);
+  return ['balanced', right, partner, left];
+}
+
 export function freshGame(rules: Rules, rng: Rng): GameState {
   const match = newMatch();
-  return { match, round: startRound(match, rules, rng), result: null, rules, id: String(Date.now()) };
+  return { match, round: startRound(match, rules, rng), result: null, rules, id: String(Date.now()), styles: pickStyles(rng) };
 }
 
 const MISTAKE_KEY = 'guandan.mistakes.v1';
@@ -116,7 +128,7 @@ export function useGame(settings: Settings, paused = false) {
   const rngRef = useRef<Rng>(makeRng(Date.now() % 2 ** 31));
   const [g, setG] = useState<GameState>(() => {
     const loaded = loadGame();
-    return loaded ? { ...loaded, id: loaded.id ?? String(Date.now()) } : freshGame(settings.rules, rngRef.current);
+    return loaded ? { ...loaded, id: loaded.id ?? String(Date.now()), styles: loaded.styles ?? pickStyles(rngRef.current) } : freshGame(settings.rules, rngRef.current);
   });
   useEffect(() => saveGame(g), [g]);
   const gRef = useRef(g);
@@ -159,7 +171,8 @@ export function useGame(settings: Settings, paused = false) {
         return;
       }
       const start = Date.now();
-      const ans = await askBot(view, diff, Math.floor(rng() * 2 ** 31));
+      const style = settings.botStyles === 'varied' ? g.styles?.[who] ?? 'balanced' : 'balanced';
+      const ans = await askBot(view, diff, Math.floor(rng() * 2 ** 31), undefined, undefined, undefined, style);
       if (cancelled) return;
       // Human-like thinking time: 0.6–2.5 s, longer for bombs and searched decisions.
       let think = 600 + rng() * 800;
@@ -176,7 +189,7 @@ export function useGame(settings: Settings, paused = false) {
       clearTimeout(t);
       if (inner) clearTimeout(inner);
     };
-  }, [g, holdUntil, paused, settings.botSpeed, settings.difficulty, settings.partnerDifficulty]);
+  }, [g, holdUntil, paused, settings.botSpeed, settings.difficulty, settings.partnerDifficulty, settings.botStyles]);
 
   /** Pause bots for a moment (animations). */
   const hold = useCallback((ms: number) => setHoldUntil((h) => Math.max(h, Date.now() + ms)), []);

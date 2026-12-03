@@ -18,6 +18,16 @@ import { COMBO_NAMES, PLACES, T, TERMS, useTx } from './i18n';
 import { GameApi, HUMAN, actor } from './useGame';
 import { describeCombo } from '../ai/describe';
 import { explain } from '../ai/explain';
+import { adviseGroups, breaksGroup } from '../ai/groups';
+import { Style, rankMoves } from '../ai/expert';
+
+const STYLE_INFO: Record<Style, { label: string; tip: string }> = {
+  balanced: { label: 'Standard', tip: 'Plays the standard expert way' },
+  aggressive: { label: 'Aggressive 激进', tip: 'Contests tricks and bombs a little earlier' },
+  patient: { label: 'Patient 稳健', tip: 'Saves strong cards and bombs for later' },
+  defender: { label: 'Blocker 防守', tip: 'Focuses on stopping opponents who are close to going out' },
+  teamPlayer: { label: 'Team player 配合', tip: 'Feeds and supports its partner' },
+};
 import { AnalysisPage, AnalysisData } from './AnalysisPage';
 import { displayOrder } from './order';
 export { displayOrder };
@@ -125,6 +135,10 @@ export function Table({
   const [analysis, setAnalysis] = useState<AnalysisData | null>(null);
   const coachWhy = analysis?.kind === 'coach';
   const logLenRef = useRef(0);
+  const myGroups = useMemo(
+    () => arrange(myHand, level, custom).filter((c) => c.group && c.cards.length > 1).map((c) => c.cards),
+    [myHand, level, custom],
+  );
   logLenRef.current = r.log.length;
   // The expert's bubbles belong to one decision: clear them when play moves on.
   // Expert / Compare analysis belongs to one decision: close it when play moves on (coach reviews stay).
@@ -385,7 +399,7 @@ export function Table({
         setNotice(null);
         setAnalysis({
           kind: 'compare',
-          exp: explain(ans, myHand, level),
+          exp: explain(ans, myHand, level, myGroups),
           cmp: compareMoves(ans, mine, view),
           expertCombo: ans.combo,
           mineCombo: mine,
@@ -407,7 +421,47 @@ export function Table({
         if (ans.combo) setSelected(new Set(ans.combo.cards.map((c) => c.id)));
         else setSelected(new Set());
         setNotice(null);
-        setAnalysis({ kind: 'expert', exp: explain(ans, myHand, level), expertCombo: ans.combo, top: r.lastPlay, hand: myHand, level });
+        setAnalysis({ kind: 'expert', exp: explain(ans, myHand, level, myGroups), expertCombo: ans.combo, top: r.lastPlay, hand: myHand, level });
+      })
+      .catch(() => setNotice(null));
+  };
+  /** Ask the expert about my own groups (and, on my turn, the best play that keeps them). */
+  const doCheckGroups = () => {
+    const adv = adviseGroups(myHand, level, myGroups);
+    if (!myTurn) {
+      setAnalysis({ kind: 'groups', groups: adv, expertCombo: null, top: null, hand: myHand, level });
+      return;
+    }
+    game.noteAid('expert');
+    setNotice('Checking your groups with the expert…');
+    const at = r.log.length;
+    const view = makeView(r, g.match, g.rules, HUMAN);
+    const groupsNow = myGroups;
+    game
+      .askExpert()
+      .then(async (ans) => {
+        if (logLenRef.current !== at) return;
+        const keep = rankMoves(view, 'expert').find((m) => !breaksGroup(m.combo, groupsNow));
+        if (breaksGroup(ans.combo, groupsNow) && keep) {
+          // Head-to-head: the expert's move vs the best move that keeps my groups.
+          const c = await game.askCompare(keep.combo);
+          if (logLenRef.current !== at) return;
+          setAnalysis({
+            kind: 'groups',
+            groups: adv,
+            exp: explain(c, myHand, level, groupsNow),
+            cmp: compareMoves(c, keep.combo, view),
+            expertCombo: c.combo,
+            mineCombo: keep.combo,
+            mineTitle: 'Keeping your groups 保留你的组',
+            top: r.lastPlay,
+            hand: myHand,
+            level,
+          });
+        } else {
+          setAnalysis({ kind: 'groups', groups: adv, exp: explain(ans, myHand, level, groupsNow), expertCombo: ans.combo, top: r.lastPlay, hand: myHand, level });
+        }
+        setNotice(null);
       })
       .catch(() => setNotice(null));
   };
@@ -518,6 +572,11 @@ export function Table({
           {exact && counts[s] > 0 && counts[s] <= 10 && s !== HUMAN && <div className="count-bubble">{counts[s]}</div>}
         </div>
         <div className="name-tag">{s === HUMAN ? `${spectator ? 'Your bot' : names[s]} · Lv ${rankLabel(g.match.levels[0])}` : names[s]}</div>
+        {s !== HUMAN && !online && settings.botStyles === 'varied' && g.styles?.[s] && g.styles[s] !== 'balanced' && (
+          <div className={`style-chip ${g.styles[s]}`} title={STYLE_INFO[g.styles[s]].tip}>
+            {tx(STYLE_INFO[g.styles[s]].label)}
+          </div>
+        )}
         {s !== HUMAN && counts[s] > 0 && <CardBack count={countLabel(s)} />}
       </div>
     );
@@ -772,6 +831,11 @@ export function Table({
         {selected.size >= 2 && !tributeMode && !returnMode && (
           <button className="group-btn" onClick={doGroup} title="Keep the selected cards together as one column">
             {tx(`Group 组 (${selected.size})`)}
+          </button>
+        )}
+        {myGroups.length > 0 && !real && r.phase === 'play' && !g.result && (
+          <button className="teal" onClick={doCheckGroups} title="Ask the expert what it thinks of your grouped cards">
+            {tx('Check groups 问专家')}
           </button>
         )}
         <button className="orange" onClick={doSort} title="Select cards, then tap to group them. Tap with nothing selected to reset.">

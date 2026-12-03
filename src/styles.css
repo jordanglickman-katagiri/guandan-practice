@@ -760,3 +760,18 @@ button { font-family: inherit; cursor: pointer; }
 .journal-btns { display: flex; gap: 8px; margin: 4px 0; }
 .journal-btns .pill:not(.blue) { background: #dde3ee; color: #234; }
 .journal-where { color: #a34b00; }
+.an-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 8px; margin-top: 4px; }
+.an-group { border: 1px solid #e3e8f0; border-radius: 8px; padding: 5px 8px; }
+.an-group.agree, .an-group.fine { border-color: #8ce99a; }
+.an-group.agree .an-fav, .an-group.fine .an-fav { color: #2b8a3e; }
+.an-group.costly, .an-group.invalid { border-color: #ffc078; }
+.an-group.costly .an-fav, .an-group.invalid .an-fav { color: #c2410c; }
+.an-cards.small { --cw: 30px; --ch: 42px; margin: 3px 0; }
+.an-cards.small .an-card { margin-right: -8px; }
+.an-plan { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 3px; }
+.sort-btns button.teal { background: linear-gradient(#38d9a9, #0ca678); }
+.style-chip { font-size: 9px; font-weight: 800; padding: 0 5px; border-radius: 6px; background: rgba(255,255,255,0.85); color: #333; margin-top: 1px; white-space: nowrap; }
+.style-chip.aggressive { color: #c92a2a; }
+.style-chip.patient { color: #1864ab; }
+.style-chip.defender { color: #5f3dc4; }
+.style-chip.teamPlayer { color: #2b8a3e; }

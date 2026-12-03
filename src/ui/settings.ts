@@ -13,6 +13,8 @@ export interface Settings {
   difficulty: Difficulty;
   /** Partner's difficulty (can differ). */
   partnerDifficulty: Difficulty;
+  /** Varied: each match the bots get play styles (aggressive, patient, …). Standard: all play the same way. */
+  botStyles: 'varied' | 'standard';
   /** Coach mode: point out meaningfully better moves after I play. */
   coach: boolean;
   /** Real match mode: no hints, coach, undo or tracker; realistic counts. */
@@ -28,6 +30,7 @@ export const DEFAULT_SETTINGS: Settings = {
   turnTimer: 0,
   difficulty: 'expert',
   partnerDifficulty: 'expert',
+  botStyles: 'varied',
   coach: true,
   realMatch: false,
   rules: DEFAULT_RULES,

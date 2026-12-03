@@ -113,7 +113,7 @@ function asCombo(cards: Card[], level: number, prefer?: ComboType): Combo | null
   return a.find((x) => x.type === prefer) ?? a.sort((x, y) => bombStrength(y) - bombStrength(x))[0];
 }
 
-function planNoSF(hand: Card[], level: number): Plan {
+export function planNoSF(hand: Card[], level: number): Plan {
   const wilds = hand.filter((x) => isWild(x, level));
   const pool = new Map<number, Card[]>();
   for (const x of hand) if (!isWild(x, level)) pool.set(x.rank, [...(pool.get(x.rank) ?? []), x]);

@@ -17,6 +17,13 @@ import type { Bot } from './simpleBot';
 
 export type Difficulty = 'casual' | 'strong' | 'expert';
 
+/**
+ * Play styles: small nudges to the expert rules, so bots feel different without playing worse.
+ * They mostly decide between moves the rules already rate as close; clear decisions don't change.
+ */
+export type Style = 'balanced' | 'aggressive' | 'patient' | 'defender' | 'teamPlayer';
+export const STYLES: Style[] = ['aggressive', 'patient', 'defender', 'teamPlayer'];
+
 /** Thinking time per searched move (ms). */
 export const budgetFor = (_d: Difficulty) => 650;
 
@@ -135,7 +142,7 @@ export interface Ctx {
 
 /** Heuristic ranking of moves (higher = better), with a one-line reason each. */
 /** refine=false skips choosing exact suits (for fast play-outs, where it doesn't change results). */
-export function rankMoves(v: PlayerView, diff: Difficulty, k = know(v), extra?: Combo, refine = true): Move[] {
+export function rankMoves(v: PlayerView, diff: Difficulty, k = know(v), extra?: Combo, refine = true, style: Style = 'balanced'): Move[] {
   const level = v.level;
   const seat = v.seat;
   const hand = v.hand;
@@ -200,7 +207,7 @@ export function rankMoves(v: PlayerView, diff: Difficulty, k = know(v), extra?: 
     const struct = Math.max(0, 1 - progress);
     const boss = smart && !isBomb(c) && isBoss(c, k, level);
     // Strong cards cost less to spend when you hold spare controls, or when the play can't be beaten.
-    const hc = highCost(c, level, phase * spendMult * (boss ? 0.7 : 1));
+    const hc = highCost(c, level, phase * spendMult * (boss ? 0.7 : 1) * (style === 'patient' ? 1.15 : style === 'aggressive' ? 0.9 : 1));
     let s = 10 - 3 * struct - hc;
     let reason = struct > 0.5 ? 'Breaks up your hand structure' : 'Fits your hand plan';
     const bomb = isBomb(c);
@@ -208,7 +215,10 @@ export function rankMoves(v: PlayerView, diff: Difficulty, k = know(v), extra?: 
     // rebuild it, you lose bomb strength and flexibility.
     if (!bomb) {
       const broken = plan.groups.find((g) => isBomb(g) && g.cards.some((x) => ids.has(x.id)));
-      if (broken && pa.plays >= plan.plays - 1) {
+      // Losing a bomb is only worth it if the hand gets clearly simpler (2+ fewer plays-minus-bombs);
+      // if the bomb count survives (a wild rebuilds it), judge by plays saved.
+      const lostBomb = pa.bombs < plan.bombs;
+      if (broken && (lostBomb ? progress < 2 : pa.plays >= plan.plays - 1)) {
         s -= 2.5;
         reason = `Breaks up your ${describeCombo(broken).replace(/ [\u4e00-\u9fff]+$/, '')}`;
       }
@@ -224,7 +234,7 @@ export function rankMoves(v: PlayerView, diff: Difficulty, k = know(v), extra?: 
         }
       } else {
         s -= keyNorm(c) * 2.2;
-        if (MULTI.has(c.type)) s += 0.8;
+        if (MULTI.has(c.type)) s += style === 'aggressive' ? 1.1 : 0.8;
         if (smart) {
           if (countingOut && isBoss(c, k, level) && pa.plays >= 1) {
             s += 4;
@@ -240,12 +250,12 @@ export function rankMoves(v: PlayerView, diff: Difficulty, k = know(v), extra?: 
                 ? 'Both opponents passed on this type before: they likely can’t beat it'
                 : `${safeVs.includes(nextSeat) ? 'Next' : 'The other'} opponent passed on this type before`;
           }
-          if (k.shown.get(partner)?.has(c.type) && partnerIn) s += 0.6; // partner's strong type
+          if (k.shown.get(partner)?.has(c.type) && partnerIn) s += style === 'teamPlayer' ? 1.0 : 0.6; // partner's strong type
           // Don't hand any nearly-out opponent an easy finish (they all get a turn in this trick).
           for (const o of oppSeats) {
             if (counts[o] <= 4 && c.size <= counts[o] && !isBoss(c, k, level) && !shownCantBeat(k, o, c)) {
               const nextOne = o === nextSeat;
-              s -= c.size === counts[o] ? (nextOne ? 6 : 4) : nextOne ? 2 : 1.2;
+              s -= (c.size === counts[o] ? (nextOne ? 6 : 4) : nextOne ? 2 : 1.2) * (style === 'defender' ? 1.3 : 1);
               reason = `Careful: ${nextOne ? 'next' : 'the other'} opponent has ${counts[o]} cards`;
             }
           }
@@ -265,8 +275,8 @@ export function rankMoves(v: PlayerView, diff: Difficulty, k = know(v), extra?: 
             reason = 'Keep control with an unbeatable combo while the runner is low';
           }
           // Feed a partner who is close to going out.
-          if (partnerIn && counts[partner] <= 3 && c.size <= counts[partner] && keyNorm(c) < 0.5 && !shownCantBeat(k, partner, c)) {
-            s += 3;
+          if (partnerIn && counts[partner] <= (style === 'teamPlayer' ? 4 : 3) && c.size <= counts[partner] && keyNorm(c) < 0.5 && !shownCantBeat(k, partner, c)) {
+            s += style === 'teamPlayer' ? 3.6 : 3;
             reason = `Feed your partner (${counts[partner]} cards left)`;
           }
         }
@@ -320,6 +330,9 @@ export function rankMoves(v: PlayerView, diff: Difficulty, k = know(v), extra?: 
         if (partnerOutFirst) urgency += 1.5; // must not finish last
         if (oppOutFirst) urgency += 1.5; // stop the double win
         if (smart && pa.plays - pa.bombs <= 2) urgency += 1;
+        if (style === 'aggressive') urgency += 0.6;
+        else if (style === 'patient' && minOpp >= 10) urgency -= 0.5;
+        else if (style === 'defender' && tc <= 10) urgency += 0.8;
         s += urgency;
         if (bomb) {
           let bc = 7 + bombStrength(c) / 25;
@@ -338,6 +351,9 @@ export function rankMoves(v: PlayerView, diff: Difficulty, k = know(v), extra?: 
           if (minOpp >= 18 && !partnerOutFirst && spare <= 0) bc += 3; // don't bomb cheap early tricks
           if (isBomb(top!.combo) && tc > 8) bc += 2; // avoid bomb wars
           if (partnerIn && counts[partner] <= 5) bc -= 1;
+          if (style === 'aggressive') bc -= 0.8;
+          else if (style === 'patient' && tc > 6) bc += 0.8;
+          else if (style === 'defender' && tc <= 10) bc -= 0.6;
           s -= bc;
         } else if (s > 8.5) {
           // Honest wording: only "win the trick" when nothing left can beat it.
@@ -360,7 +376,7 @@ export function rankMoves(v: PlayerView, diff: Difficulty, k = know(v), extra?: 
     let reason = 'Pass and keep your cards';
     if (top!.seat === partner) {
       const fed = smart && partnerLed && !isBomb(top!.combo) && keyNorm(top!.combo) < 0.4 && attacker && counts[partner] > 6;
-      ps = fed ? 10 : 12;
+      ps = (fed ? 10 : 12) + (style === 'teamPlayer' ? 0.5 : 0);
       reason = k.out[partner] ? 'Pass so your partner’s lead passes to you (接风)' : 'Let your partner keep the trick';
     } else if (minOpp >= 15) reason = 'Save your strength: opponents still have many cards';
     moves.push({ combo: null, score: ps, reason });
@@ -555,6 +571,7 @@ export interface DecideOpts {
   /** Keep this as the expert's move (the decision already made this turn); only evaluate around it. */
   pin?: Combo | null;
   hasPin?: boolean;
+  style?: Style;
 }
 const moveKey = (c: Combo | null) => (c ? c.cards.map((x) => x.id).sort((a, b) => a - b).join(',') : 'pass');
 
@@ -599,7 +616,7 @@ function factsFor(v: PlayerView, k: Knowledge): string[] {
 export function decide(v: PlayerView, diff: Difficulty, rng: Rng, budgetMs = 650, maxSamples = 150, opts: DecideOpts = {}): Decision {
   const k = know(v);
   const comparing = opts.include !== undefined;
-  const moves = rankMoves(v, diff, k, opts.include ?? undefined);
+  const moves = rankMoves(v, diff, k, opts.include ?? undefined, true, opts.style ?? 'balanced');
   const yourMove = comparing ? moves.find((m) => moveKey(m.combo) === moveKey(opts.include!)) : undefined;
   const facts = factsFor(v, k);
   const alts = (ms: Move[]): Alternative[] => {
@@ -697,10 +714,10 @@ export function chooseReturn(v: PlayerView): number {
   return best.id;
 }
 
-export function makeBot(diff: Difficulty, budgetMs = budgetFor(diff), maxSamples = 150): Bot {
+export function makeBot(diff: Difficulty, budgetMs = budgetFor(diff), maxSamples = 150, style: Style = 'balanced'): Bot {
   return {
     play(v, rng): Action {
-      const d = decide(v, diff, rng, budgetMs, maxSamples);
+      const d = decide(v, diff, rng, budgetMs, maxSamples, { style });
       return d.combo ? playAction(d.combo) : { type: 'pass' };
     },
     tribute: (v) => chooseTribute(v),

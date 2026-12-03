@@ -2,7 +2,7 @@
 import { makeRng } from '../engine/cards';
 import { PlayerView } from '../engine/view';
 import { Combo } from '../engine/combos';
-import { Decision, Difficulty, budgetFor, decide } from './expert';
+import { Decision, Difficulty, Style, budgetFor, decide } from './expert';
 import { HandReview, reviewHand } from './review';
 import { RoundState } from '../engine/round';
 import { HandResult } from '../engine/match';
@@ -57,16 +57,17 @@ export function askBot(
   budget = budgetFor(diff),
   include?: Combo | null,
   pin?: { combo: Combo | null },
+  style: Style = 'balanced',
 ): Promise<BotAnswer> {
   const w = getWorker();
   if (!w) {
     const t0 = performance.now();
-    const d = decide(view, diff, makeRng(seed), Math.min(budget, 300), 150, include !== undefined ? { include, force: true, pin: pin?.combo, hasPin: !!pin } : {});
+    const d = decide(view, diff, makeRng(seed), Math.min(budget, 300), 150, include !== undefined ? { include, force: true, pin: pin?.combo, hasPin: !!pin } : { style });
     return Promise.resolve({ ...d, ms: performance.now() - t0 });
   }
   const id = nextId++;
   return new Promise((resolve) => {
     pending.set(id, resolve);
-    w.postMessage({ id, view, diff, seed, budget, include, pin: pin?.combo ?? null, hasPin: !!pin });
+    w.postMessage({ id, view, diff, seed, budget, include, pin: pin?.combo ?? null, hasPin: !!pin, style });
   });
 }

@@ -2,7 +2,7 @@
 import { makeRng } from '../engine/cards';
 import { PlayerView } from '../engine/view';
 import { Combo } from '../engine/combos';
-import { Difficulty, decide } from './expert';
+import { Difficulty, Style, decide } from './expert';
 import { reviewHand } from './review';
 import { RoundState } from '../engine/round';
 import { HandResult } from '../engine/match';
@@ -24,6 +24,7 @@ export interface BotRequest {
   /** Compare mode: the expert's move already decided this turn. */
   pin?: Combo | null;
   hasPin?: boolean;
+  style?: Style;
 }
 
 self.onmessage = (e: MessageEvent<BotRequest | ReviewRequest>) => {
@@ -36,10 +37,10 @@ self.onmessage = (e: MessageEvent<BotRequest | ReviewRequest>) => {
     }
     return;
   }
-  const { id, view, diff, seed, budget, include, pin, hasPin } = e.data;
+  const { id, view, diff, seed, budget, include, pin, hasPin, style } = e.data;
   const t0 = performance.now();
   try {
-    const d = decide(view, diff, makeRng(seed), budget, 150, include !== undefined ? { include, force: true, pin, hasPin } : {});
+    const d = decide(view, diff, makeRng(seed), budget, 150, include !== undefined ? { include, force: true, pin, hasPin } : { style });
     postMessage({ id, ...d, ms: performance.now() - t0 });
   } catch (err) {
     postMessage({ id, error: String(err) });

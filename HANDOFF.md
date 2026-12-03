@@ -60,6 +60,18 @@ All 5 milestones from the build spec are complete, plus **Learner Mode** (user r
 - Honest wording: "win the trick" only when nothing still out can beat the play; explanations list what can.
 - Journal keeps a hand's saved decisions across an app reload; Stats shows when it last recorded and whether you are in the home-screen app or a browser tab (separate storage on iPhone).
 
+## Round 7 (groups, bombs, styles)
+- **Baseline for "revert the bots"**: branch `bots-2026-12-03` = bot play as of 2026-12-03 3:30pm ET (user's keyword:
+  "restore bots 12/3"). To revert: copy `src/ai/` from that branch (keep newer UI files), run tests, deploy.
+- Bomb rule: a play that loses a bomb (bomb count drops) is penalised unless it cuts plays-minus-bombs by 2+.
+- "Check groups" button (shown when the player has grouped columns): src/ai/groups.ts judges each group vs the
+  expert plan (agree / fine / costs plays / not one play), wild usage, and "bomb or not"; on your turn it also
+  compares the expert's move with the best move that keeps your groups (Compare pipeline, pinned).
+- Explanations mention when the expert's move breaks one of your groups, and bombs before → after.
+- Play styles (expert.ts `Style`): aggressive / patient / defender ("Blocker") / teamPlayer, small nudges to rule
+  scores; each match the opponents get two different styles (Settings → Bot styles: Varied / All standard).
+  Each style was A/B tested against standard bots before shipping (see commit message for numbers).
+
 ## How to resume in a new session
 1. Unzip the latest backup (or clone from GitHub once pushed).
 2. `npm install`, then `npm test` and `npm run dev`.

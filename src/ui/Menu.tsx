@@ -201,6 +201,13 @@ export function Menu({
               </select>
             </div>
             <div className="set-row">
+              Bot styles:
+              <select value={settings.botStyles} onChange={(e) => setSettings({ ...settings, botStyles: e.target.value as Settings['botStyles'] })}>
+                <option value="varied">Varied (new styles each match)</option>
+                <option value="standard">All standard</option>
+              </select>
+            </div>
+            <div className="set-row">
               Bot speed:
               <select value={settings.botSpeed} onChange={(e) => setSettings({ ...settings, botSpeed: e.target.value as Settings['botSpeed'] })}>
                 <option value="slow">Slow</option>

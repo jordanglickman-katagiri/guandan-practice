@@ -1,10 +1,11 @@
 // Turn an expert decision into a plain-English explanation: a short "why" plus full detail.
 
-import { Card, cardPower, isWild } from '../engine/cards';
+import { Card, cardLabel, cardPower, isWild } from '../engine/cards';
 import { Combo, isBomb } from '../engine/combos';
 import { describeCombo } from './describe';
 import type { Decision } from './expert';
 import { planHand } from './plan';
+import { groupCombo } from './groups';
 
 export interface Explanation {
   /** "Expert: pair of 9s 对子" */
@@ -26,7 +27,8 @@ const sameMove = (a: Combo | null, b: Combo | null) => ids(a) === ids(b);
 const strongCards = (c: Combo, level: number) =>
   c.cards.filter((x) => cardPower(x, level) >= 15 || isWild(x, level)).map((x) => (x.rank >= 15 ? (x.rank === 16 ? 'Big Joker' : 'Small Joker') : isWild(x, level) ? 'a wild ★' : 'a level card'));
 
-export function explain(d: Decision, hand: readonly Card[], level: number): Explanation {
+/** myGroups: the player's own grouped columns (so the explanation can say when a move breaks one). */
+export function explain(d: Decision, hand: readonly Card[], level: number, myGroups: Card[][] = []): Explanation {
   const plan = planHand(hand, level);
   const points: string[] = [];
   points.push(cap(d.reason) + '.');
@@ -44,16 +46,34 @@ export function explain(d: Decision, hand: readonly Card[], level: number): Expl
       const brokenBomb = broken.find(isBomb);
       if (planned) points.push(`It's one of your planned groups, so nothing gets broken up. Your hand needs about ${plan.plays} plays; after this, ${pa.plays}.`);
       else if (broken.length) {
-        const what = broken.map(name).join(' and ');
+        const names = broken.map(name);
+        const what = names.length > 2 ? `${names.slice(0, 2).join(', ')} and more` : names.join(' and ');
         points.push(
           pa.plays < plan.plays
-            ? `It takes cards from your ${what}, but your hand still gets shorter: ${plan.plays} plays now, ${pa.plays} after.`
+            ? `It takes cards the expert's plan had in your ${what}; your other cards regroup so the hand still gets shorter: ${plan.plays} plays now, ${pa.plays} after.`
             : `It takes cards from your ${what}, so it doesn't bring you closer to going out (still about ${pa.plays} plays).`,
         );
       } else points.push(`Your hand needs about ${plan.plays} plays; after this, ${pa.plays}.`);
       if (isBomb(c)) points.push(pa.bombs ? `Uses a bomb, but you still keep ${pa.bombs} more for later.` : 'Uses your last bomb, so it only makes sense when the trick really matters.');
-      else if (brokenBomb) points.push(`Your ${name(brokenBomb)} is no longer intact${pa.bombs >= plan.bombs ? ' (a wild can patch the bomb count back, but that spends your flexibility)' : ''}.`);
+      else if (brokenBomb)
+        points.push(
+          pa.bombs < plan.bombs
+            ? `It costs you a bomb: your ${name(brokenBomb)} gets broken up (bombs ${plan.bombs} → ${pa.bombs}).`
+            : `It breaks up your ${name(brokenBomb)}, but the cards left can rebuild a bomb: you still hold ${pa.bombs}.`,
+        );
       else if (plan.bombs) points.push(`Keeps your ${plan.bombs === 1 ? 'bomb' : `${plan.bombs} bombs`} for later.`);
+      // The player's own groups.
+      const mineBroken = myGroups.find((g) => {
+        const n = g.filter((x) => used.has(x.id)).length;
+        return n > 0 && n < g.length;
+      });
+      if (mineBroken) {
+        const taken = mineBroken.filter((x) => used.has(x.id)).map(cardLabel).join(' ');
+        const gc = groupCombo(mineBroken, level);
+        points.push(
+          `Note: this takes ${taken} out of the ${gc ? name(gc) : 'group'} you grouped. Tap "Check my groups" to see the best play that keeps your groups, and how the two compare.`,
+        );
+      }
       const strong = strongCards(c, level);
       if (strong.length && !isBomb(c)) points.push(`Spends ${strong.join(', ')}: a strong card you could otherwise save for control.`);
     }

@@ -6,14 +6,20 @@ import { Card, cardPower, isWild } from '../engine/cards';
 import { Combo } from '../engine/combos';
 import { Comparison } from '../ai/compare';
 import { Explanation } from '../ai/explain';
+import { GroupsAdvice } from '../ai/groups';
 import { displayOrder } from './order';
 import { CardView } from './CardView';
 import { useTx } from './i18n';
 import { useNames } from './names';
 
 export interface AnalysisData {
-  kind: 'expert' | 'compare' | 'coach';
-  exp: Explanation;
+  kind: 'expert' | 'compare' | 'coach' | 'groups';
+  /** Missing for a groups check outside your turn. */
+  exp?: Explanation;
+  /** Groups check: the advice on the player's own groups. */
+  groups?: GroupsAdvice;
+  /** Title for the second move (default "You"). */
+  mineTitle?: string;
   cmp?: Comparison;
   expertCombo: Combo | null;
   mineCombo?: Combo | null;
@@ -55,9 +61,9 @@ export function AnalysisPage({ data, onClose, onUseExpert }: { data: AnalysisDat
   return (
     <div className="analysis">
       <div className="an-head">
-        <h1>{tx(data.kind === 'compare' ? 'Compare 对比' : data.kind === 'coach' ? 'Coach review 教练复盘' : 'Expert analysis 专家分析')}</h1>
+        <h1>{tx(data.kind === 'compare' ? 'Compare 对比' : data.kind === 'coach' ? 'Coach review 教练复盘' : data.kind === 'groups' ? 'Your groups 理牌' : 'Expert analysis 专家分析')}</h1>
         <div className="an-head-btns">
-          {onUseExpert && data.kind !== 'coach' && (
+          {onUseExpert && exp && data.kind !== 'coach' && (
             <button className="pill purple small" onClick={onUseExpert}>
               {tx("Use expert's move")}
             </button>
@@ -74,11 +80,15 @@ export function AnalysisPage({ data, onClose, onUseExpert }: { data: AnalysisDat
             <span className="an-label">{tx('To beat:')}</span> {names[data.top.seat]}'s
             <Cards combo={data.top.combo} level={level} empty="" />
           </>
-        ) : data.kind === 'coach' ? null : (
+        ) : data.kind === 'coach' || !exp ? null : (
           <span className="an-label">{tx("You're leading: any combo is allowed.")}</span>
         )}
       </div>
 
+      {data.groups && <GroupsSection adv={data.groups} level={level} />}
+
+      {exp && (
+      <>
       <div className={`an-moves ${comparing || data.kind === 'coach' ? 'two' : ''}`}>
         <section className="an-move expert">
           <div className="an-who">{tx('Expert 专家')}</div>
@@ -87,7 +97,7 @@ export function AnalysisPage({ data, onClose, onUseExpert }: { data: AnalysisDat
         </section>
         {(comparing || data.kind === 'coach') && (
           <section className={`an-move you ${cmp?.outcome ?? 'expert'}`}>
-            <div className="an-who">{tx('You 你')}</div>
+            <div className="an-who">{tx(data.mineTitle ?? 'You 你')}</div>
             <div className="an-move-name">{tx(cmp?.you ?? data.mineLabel ?? '')}</div>
             {data.mineCombo ? <Cards combo={data.mineCombo} level={level} empty="" /> : null}
           </section>
@@ -169,6 +179,9 @@ export function AnalysisPage({ data, onClose, onUseExpert }: { data: AnalysisDat
         </section>
       </div>
 
+      </>
+      )}
+
       {handSorted.length > 0 && (
         <section className="an-block">
           <h2>{tx('Your hand')} <small>{tx('(expert’s cards outlined in purple, yours in blue)')}</small></h2>
@@ -186,3 +199,53 @@ export function AnalysisPage({ data, onClose, onUseExpert }: { data: AnalysisDat
 }
 
 const sameIds = (a: string, b?: string) => !!b && a === b;
+
+function GroupsSection({ adv, level }: { adv: GroupsAdvice; level: number }) {
+  const tx = useTx();
+  const tag = { agree: '✓ Expert agrees', fine: '✓ Fine', costly: '✗ Costs plays', invalid: '✗ Not one play' } as const;
+  return (
+    <section className="an-block">
+      <h2>{tx('Your groups, through the expert’s eyes 理牌')}</h2>
+      <ul>
+        {adv.summary.map((p, i) => (
+          <li key={i}>{tx(p)}</li>
+        ))}
+      </ul>
+      <div className="an-groups">
+        {adv.groups.map((g, i) => (
+          <div key={i} className={`an-group ${g.verdict}`}>
+            <div className="an-topic">
+              {tx(g.label ?? 'Group')} <span className="an-fav">{tx(tag[g.verdict])}</span>
+            </div>
+            <div className="an-cards small">
+              {g.cards.map((c) => (
+                <div className="an-card" key={c.id}>
+                  <CardView card={c} level={level} />
+                </div>
+              ))}
+            </div>
+            <ul>
+              {g.points.map((p, j) => (
+                <li key={j}>{tx(p)}</li>
+              ))}
+            </ul>
+          </div>
+        ))}
+      </div>
+      <div className="an-topic" style={{ marginTop: 6 }}>{tx('The expert’s plan for your whole hand')}</div>
+      <div className="an-plan">
+        {adv.expertPlan.map((g, i) => (
+          <div key={i} className="an-plan-g">
+            <div className="an-cards small">
+              {displayOrder(g, level).map((c) => (
+                <div className="an-card" key={c.id}>
+                  <CardView card={c} level={level} />
+                </div>
+              ))}
+            </div>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
