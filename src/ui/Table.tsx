@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Card, DECK, SUITS, SUIT_SYMBOL, Suit, cardLabel, cardPower, rankLabel } from '../engine/cards';
 import { Combo, analyze, beats, bombStrength, isBomb } from '../engine/combos';
 import { legalPlays, generatePlays } from '../engine/generate';
@@ -149,9 +149,22 @@ export function Table({
   }, [r.flip]);
 
   // Sizes: cards scale with the viewport (iPhone landscape ≈ 844×390).
-  const cw = Math.round(Math.max(38, Math.min(72, vp.w / 17, vp.h / 6.4)));
+  // Card size: fit the screen, and make sure the tallest column in my hand still shows every
+  // card's rank and suit (each strip ≈ 0.44 of a card width), even on short screens.
+  const tallestCol = useMemo(() => Math.max(1, ...arrange(myHand, level, custom).map((c) => c.cards.length)), [myHand, level, custom]);
+  const cwFit = (vp.h * 0.45) / (1.38 + (tallestCol - 1) * 0.44 + 0.31);
+  const cw = Math.round(Math.max(34, Math.min(72, vp.w / 17, vp.h / 5.6, cwFit)));
   const ch = Math.round(cw * 1.38);
-  const handH = Math.round(Math.min(vp.h * 0.42, ch * 2.6));
+  const handH = Math.round(Math.min(vp.h * 0.45, ch * 2.7));
+
+  // Width of the partner's seat (avatar + name + card count), measured after each render.
+  const [topSeatW, setTopSeatW] = useState(140);
+  useLayoutEffect(() => {
+    const el = document.querySelector('.seat-top');
+    if (!el) return;
+    const w = Math.round(el.getBoundingClientRect().width);
+    if (Math.abs(w - topSeatW) > 2) setTopSeatW(w);
+  });
 
   // Vertical layout of the played-card piles, from the real screen height.
   const tall = vp.h >= 600;
@@ -166,11 +179,12 @@ export function Table({
   const stackFits = topY + playedH + 4 <= meTop;
   const paStyle: Record<string, React.CSSProperties> = {
     me: { bottom: vp.h - (handTop - controlsH - 6) },
-    top: stackFits ? { top: topY } : { top: 4, left: `calc(var(--cx) + ${tall ? 92 : 72}px)`, transform: 'none' },
+    // Beside the partner's seat, measured, so long names never collide with the pile.
+    top: stackFits ? { top: topY } : { top: 4, left: `calc(var(--cx) + ${Math.round(topSeatW / 2) + 8}px)`, transform: 'none' },
   };
   // Learner Mode reserves a column on the right for the explanation panel.
   const reserve = learnerPanel ? Math.round(Math.min(320, vp.w * 0.38)) : 0;
-  const handW = Math.min(vp.w - reserve - 2 * Math.max(84, cw * 1.6), cw * 22);
+  const handW = Math.min(vp.w - reserve - 2 * Math.max(92, cw * 1.7), cw * 22);
 
   // Reset per-hand UI when a new hand starts.
   const handKey = `${g.match.handNumber}`;

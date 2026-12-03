@@ -95,7 +95,9 @@ button { font-family: inherit; cursor: pointer; }
   padding: 1px 7px;
   border: 1px solid #b07a10;
   white-space: nowrap;
+  max-width: 96px; overflow: hidden; text-overflow: ellipsis;
 }
+.seat-me .name-tag { max-width: 76px; }
 .card-back {
   margin-top: 3px;
   width: 26px; height: 34px;
@@ -146,8 +148,10 @@ button { font-family: inherit; cursor: pointer; }
 .card.dim::after { content: ''; position: absolute; inset: 0; background: rgba(40,40,40,0.45); }
 .corner {
   position: absolute; left: calc(var(--cw) * 0.08); top: calc(var(--cw) * 0.04);
-  display: flex; align-items: baseline; gap: calc(var(--cw) * 0.02); line-height: 1; white-space: nowrap;
+  display: flex; flex-direction: column; align-items: center; line-height: 1; white-space: nowrap;
 }
+/* In the hand, cards stack vertically: rank and suit side by side so both show on each strip. */
+.hand .corner { flex-direction: row; align-items: baseline; gap: calc(var(--cw) * 0.02); }
 .rank { font-weight: 800; font-size: calc(var(--cw) * 0.38); letter-spacing: -1px; }
 .suit { font-size: calc(var(--cw) * 0.3); font-weight: 700; }
 .big-suit { position: absolute; right: calc(var(--cw) * 0.06); bottom: calc(var(--cw) * 0.02); font-size: calc(var(--cw) * 0.62); line-height: 1; }
@@ -197,10 +201,10 @@ button { font-family: inherit; cursor: pointer; }
 .pa-top { top: 64px; left: var(--cx); transform: translateX(-50%); }
 .pa-left { left: calc(80px + var(--safe-l)); top: 24%; }
 .pa-right { right: calc(80px + var(--safe-r)); top: 24%; }
-.pa-me { left: var(--cx); transform: translateX(-50%); bottom: calc(22px + min(42vh, var(--ch) * 2.6) + 48px); }
+.pa-me { left: var(--cx); transform: translateX(-50%); bottom: calc(22px + min(45vh, var(--ch) * 2.7) + 48px); }
 .played { display: flex; flex-direction: column; align-items: center; gap: 2px; }
 .played-cards { display: flex; }
-.played-card { margin-right: calc(var(--cw-s) * -0.45); }
+.played-card { margin-right: calc(var(--cw-s) * -0.38); }
 .played-card:last-child { margin-right: 0; }
 .played-card .card { --cw: calc(var(--cw-s)); --ch: calc(var(--cw-s) * 1.38); }
 .played-area { --cw-s: calc(var(--cw) * 0.72); }
@@ -224,7 +228,7 @@ button { font-family: inherit; cursor: pointer; }
 /* ---------- controls ---------- */
 .controls {
   position: absolute; left: var(--cx); transform: translateX(-50%);
-  bottom: calc(22px + min(42vh, var(--ch) * 2.6) + 4px);
+  bottom: calc(22px + min(45vh, var(--ch) * 2.7) + 4px);
   display: flex; gap: 8px; align-items: center; z-index: 40;
 }
 .pill {
@@ -452,7 +456,7 @@ button { font-family: inherit; cursor: pointer; }
 /* learner mode */
 .lp-controls {
   position: absolute; left: var(--cx); transform: translateX(-50%); z-index: 41;
-  bottom: calc(22px + min(42vh, var(--ch) * 2.6) + 4px);
+  bottom: calc(22px + min(45vh, var(--ch) * 2.7) + 4px);
   display: flex; gap: 8px; align-items: center; white-space: nowrap;
 }
 .lp-controls .pill.small:not(.blue):not(.purple) { background: rgba(255,255,255,0.9); color: #234; }
@@ -567,7 +571,7 @@ button { font-family: inherit; cursor: pointer; }
 .expert-stack {
   position: absolute; left: calc(8px + var(--safe-l)); top: 54px; z-index: 93;
   /* Fits left of the Pass/Hint/Play buttons so it never covers them. */
-  width: clamp(200px, calc(50% - 205px), 400px); max-height: calc(100% - 54px - 26px - min(42vh, var(--ch) * 2.6));
+  width: clamp(200px, calc(50% - 205px), 400px); max-height: calc(100% - 54px - 26px - min(45vh, var(--ch) * 2.7));
   font-size: 11.5px;
   overflow-y: auto; display: flex; flex-direction: column; gap: 6px;
   -webkit-overflow-scrolling: touch; user-select: text; -webkit-user-select: text;
