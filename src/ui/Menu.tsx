@@ -203,7 +203,7 @@ export function Menu({
             <div className="set-row">
               Bot styles:
               <select value={settings.botStyles} onChange={(e) => setSettings({ ...settings, botStyles: e.target.value as Settings['botStyles'] })}>
-                <option value="varied">Varied (new styles each match)</option>
+                <option value="varied">Varied (hidden styles, new each match)</option>
                 <option value="standard">All standard</option>
               </select>
             </div>

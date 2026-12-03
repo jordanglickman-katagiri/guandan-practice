@@ -19,15 +19,7 @@ import { GameApi, HUMAN, actor } from './useGame';
 import { describeCombo } from '../ai/describe';
 import { explain } from '../ai/explain';
 import { adviseGroups, breaksGroup } from '../ai/groups';
-import { Style, rankMoves } from '../ai/expert';
-
-const STYLE_INFO: Record<Style, { label: string; tip: string }> = {
-  balanced: { label: 'Standard', tip: 'Plays the standard expert way' },
-  aggressive: { label: 'Aggressive 激进', tip: 'Contests tricks and bombs a little earlier' },
-  patient: { label: 'Patient 稳健', tip: 'Saves strong cards and bombs for later' },
-  defender: { label: 'Blocker 防守', tip: 'Focuses on stopping opponents who are close to going out' },
-  teamPlayer: { label: 'Team player 配合', tip: 'Feeds and supports its partner' },
-};
+import { rankMoves } from '../ai/expert';
 import { AnalysisPage, AnalysisData } from './AnalysisPage';
 import { displayOrder } from './order';
 export { displayOrder };
@@ -572,11 +564,6 @@ export function Table({
           {exact && counts[s] > 0 && counts[s] <= 10 && s !== HUMAN && <div className="count-bubble">{counts[s]}</div>}
         </div>
         <div className="name-tag">{s === HUMAN ? `${spectator ? 'Your bot' : names[s]} · Lv ${rankLabel(g.match.levels[0])}` : names[s]}</div>
-        {s !== HUMAN && !online && settings.botStyles === 'varied' && g.styles?.[s] && g.styles[s] !== 'balanced' && (
-          <div className={`style-chip ${g.styles[s]}`} title={STYLE_INFO[g.styles[s]].tip}>
-            {tx(STYLE_INFO[g.styles[s]].label)}
-          </div>
-        )}
         {s !== HUMAN && counts[s] > 0 && <CardBack count={countLabel(s)} />}
       </div>
     );
