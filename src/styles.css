@@ -759,3 +759,4 @@ button { font-family: inherit; cursor: pointer; }
 .journal-note { margin: 2px 0; font-size: 11px; color: #5c667a; max-width: 60ch; }
 .journal-btns { display: flex; gap: 8px; margin: 4px 0; }
 .journal-btns .pill:not(.blue) { background: #dde3ee; color: #234; }
+.journal-where { color: #a34b00; }

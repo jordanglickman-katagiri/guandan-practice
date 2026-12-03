@@ -152,6 +152,10 @@ function schedule(key: string) {
     dirty.clear();
     for (const k of keys) {
       const h = live.get(k);
+      if (h && !hydrated.has(k)) {
+        dirty.add(k); // not merged with the saved copy yet: write later
+        continue;
+      }
       if (h) await put(h);
     }
     await prune();
@@ -168,11 +172,30 @@ export interface JournalContext {
 
 const keyOf = (matchId: string, handNumber: number) => `${matchId}:${handNumber}`;
 
+// After a reload, the hand in progress may already have saved decisions: load them before writing over it.
+const loading = new Set<string>();
+const hydrated = new Set<string>();
+async function hydrate(key: string) {
+  if (loading.has(key)) return;
+  loading.add(key);
+  const stored = (await all()).find((h) => h.key === key);
+  const cur = live.get(key);
+  if (stored && cur) {
+    const have = new Set(cur.decisions.map((d) => `${d.phase}:${d.logIndex}`));
+    cur.decisions = [...stored.decisions.filter((d) => !have.has(`${d.phase}:${d.logIndex}`)), ...cur.decisions].sort(
+      (a, b) => a.logIndex - b.logIndex,
+    );
+  }
+  hydrated.add(key);
+  schedule(key);
+}
+
 /** Update the record of the current hand from the game state (call on every change). */
 export function recordState(ctx: JournalContext, g: GameState) {
   const r = g.round;
   const key = keyOf(ctx.matchId, g.match.handNumber);
   const prev = live.get(key);
+  if (!prev) void hydrate(key); // first time this session: bring back anything saved before a reload
   const h: JHand = {
     v: 1,
     key,
@@ -216,10 +239,20 @@ export function attachCoach(matchId: string, handNumber: number, logIndex: numbe
 }
 
 // ---- Reading / export ----
-export async function journalStats(): Promise<{ hands: number; matches: number; decisions: number }> {
+export async function journalStats(): Promise<{ hands: number; matches: number; decisions: number; last: number | null }> {
   const hands = await all();
-  return { hands: hands.length, matches: new Set(hands.map((h) => h.matchId)).size, decisions: hands.reduce((a, h) => a + h.decisions.length, 0) };
+  return {
+    hands: hands.length,
+    matches: new Set(hands.map((h) => h.matchId)).size,
+    decisions: hands.reduce((a, h) => a + h.decisions.length, 0),
+    last: hands.length ? Math.max(...hands.map((h) => h.updatedAt)) : null,
+  };
 }
+
+/** Is this the home-screen app (standalone) or a browser tab? They keep separate storage on iPhone. */
+export const runningAsApp = () =>
+  (typeof window !== 'undefined' && window.matchMedia?.('(display-mode: standalone)').matches) ||
+  (typeof navigator !== 'undefined' && (navigator as Navigator & { standalone?: boolean }).standalone === true);
 
 export async function clearJournal() {
   const hands = await all();

@@ -58,6 +58,7 @@ All 5 milestones from the build spec are complete, plus **Learner Mode** (user r
   (replays every hand through the engine).
 - Expert picks the right physical cards (refineCards: e.g. loose K♦ rather than the K♠ in a straight flush).
 - Honest wording: "win the trick" only when nothing still out can beat the play; explanations list what can.
+- Journal keeps a hand's saved decisions across an app reload; Stats shows when it last recorded and whether you are in the home-screen app or a browser tab (separate storage on iPhone).
 
 ## How to resume in a new session
 1. Unzip the latest backup (or clone from GitHub once pushed).

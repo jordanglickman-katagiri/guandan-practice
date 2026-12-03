@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { JOURNAL_MATCHES, clearJournal, journalStats, shareJournal } from './journal';
+import { JOURNAL_MATCHES, clearJournal, journalStats, runningAsApp, shareJournal } from './journal';
 import { EMPTY_STATS, loadStats, saveStats } from './stats';
 import { useTx } from './i18n';
 
@@ -7,10 +7,10 @@ const pct = (a: number, b: number) => (b ? `${Math.round((a / b) * 100)}%` : 'â€
 
 function JournalSection() {
   const tx = useTx();
-  const [st, setSt] = useState<{ hands: number; matches: number; decisions: number } | null>(null);
+  const [st, setSt] = useState<{ hands: number; matches: number; decisions: number; last: number | null } | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const [confirm, setConfirm] = useState(false);
-  const refresh = () => journalStats().then(setSt).catch(() => setSt({ hands: 0, matches: 0, decisions: 0 }));
+  const refresh = () => journalStats().then(setSt).catch(() => setSt({ hands: 0, matches: 0, decisions: 0, last: null }));
   useEffect(() => {
     refresh();
   }, []);
@@ -24,6 +24,12 @@ function JournalSection() {
       </p>
       <p className="journal-note">
         {tx('Every move, what you could see at the time, how long you took, the aids you used and the expertâ€™s view. Export it and attach the file in your chat with Claude.')}
+      </p>
+      {st?.last && <p className="journal-note">{tx(`Last recorded: ${new Date(st.last).toLocaleString()}.`)}</p>}
+      <p className="journal-note journal-where">
+        {runningAsApp()
+          ? tx('You are in the home-screen app: this journal holds the games played here.')
+          : tx('You are in a browser tab. On iPhone, the home-screen app and Safari keep separate journals: export from the same place you play.')}
       </p>
       <div className="journal-btns">
         <button
