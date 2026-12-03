@@ -752,3 +752,10 @@ button { font-family: inherit; cursor: pointer; }
 .tp-wait { display: flex; align-items: center; gap: 8px; color: #5c667a; }
 .tp-spinner { width: 14px; height: 14px; border-radius: 50%; border: 2px solid #c5d0e6; border-top-color: #1c4fa8; animation: spin 0.8s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
+
+/* journal */
+.journal { margin-top: 10px; border-top: 1px solid #dde3ee; padding-top: 4px; }
+.journal-text { margin: 2px 0; font-size: 13px; }
+.journal-note { margin: 2px 0; font-size: 11px; color: #5c667a; max-width: 60ch; }
+.journal-btns { display: flex; gap: 8px; margin: 4px 0; }
+.journal-btns .pill:not(.blue) { background: #dde3ee; color: #234; }

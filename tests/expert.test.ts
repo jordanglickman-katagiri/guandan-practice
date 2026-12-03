@@ -186,6 +186,23 @@ describe('regressions from real games', () => {
   });
 });
 
+describe('card choice and honest wording', () => {
+  it('plays the loose K♦, not the K♠ from a straight flush', () => {
+    const r = position({ mine: '9S 10S JS QS KS KD 4C 4D 6H', counts: [20, 20, 20], top: { seat: 3, spec: 'QD' } });
+    const moves = rankMoves(view(r), 'expert');
+    const k = moves.find((m) => m.combo?.type === 'single' && m.combo.rank === 13)!;
+    expect(k.combo!.cards[0].suit).toBe('D');
+  });
+
+  it("doesn't claim an early single K wins the trick (aces, level cards and jokers are still out)", () => {
+    const r = position({ mine: '3S 5D 7C 9S 9D JC KD 4H 6H 8C', counts: [25, 25, 25], top: { seat: 3, spec: '10C' } });
+    const moves = rankMoves(view(r), 'expert');
+    const k = moves.find((m) => m.combo?.type === 'single' && m.combo.rank === 13)!;
+    expect(k.reason).not.toMatch(/win the trick/i);
+    expect(k.reason).toMatch(/may be beaten|can still be beaten/);
+  });
+});
+
 describe('partnership', () => {
   it("takes partner's low lead (送牌) when I'm the much stronger hand", () => {
     // Partner (12 cards) led a low single; my hand is short and clean: pair, full house, loose 9.

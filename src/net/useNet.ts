@@ -14,7 +14,8 @@ import { PLAYERS } from '../ui/Avatar';
 import { Settings } from '../ui/settings';
 import { GameApi, GameState, finish, freshGame } from '../ui/useGame';
 import { Lobby, NetAction, ROOM_PREFIX, SeatInfo, ToClient, ToHost, clientId, makePeer, newRoomCode } from './peer';
-import { rotateNames, viewFor } from './view';
+import { redact, rotateNames, viewFor } from './view';
+import { decisionTimer, recordDecision, recordState } from '../ui/journal';
 
 const HOST_KEY = 'guandan.host.v1';
 const NAME_KEY = 'guandan.name';
@@ -301,7 +302,17 @@ export function useHost(settings: Settings, active: boolean) {
     const cur = gRef.current;
     if (!cur) return;
     try {
-      setG(applyNet(cur, 0, a));
+      const next = applyNet(cur, 0, a);
+      recordDecision(`${cur.id}-host`, cur.match.handNumber, {
+        logIndex: cur.round.log.length,
+        phase: cur.round.phase as 'play' | 'tribute' | 'return',
+        cards: a.kind === 'play' ? (a.action.type === 'play' ? a.action.cardIds : null) : [a.cardId],
+        type: a.kind === 'play' && a.action.type === 'play' ? a.action.comboType : undefined,
+        key: a.kind === 'play' && a.action.type === 'play' ? a.action.key : undefined,
+        ms: Date.now() - hostTimer.current(cur),
+        aids: { hints: 0, expert: false, compare: [] },
+      });
+      setG(next);
       setError(null);
     } catch (e) {
       setError((e as Error).message);
@@ -318,6 +329,23 @@ export function useHost(settings: Settings, active: boolean) {
   const freeSeat = (i: number) => updateSeats((seats) => ((seats[i] = botSeat(i)), seats));
 
   const view = useMemo(() => (g ? viewFor(g, 0) : null), [g]);
+  // Journal: my seat only (others' cards appear once the hand ends).
+  const hostTimer = useRef(decisionTimer());
+  useEffect(() => {
+    if (!active || !g || !lobby.started) return;
+    hostTimer.current(g);
+    recordState(
+      {
+        matchId: `${g.id}-host`,
+        mode: 'online-host',
+        seat: 0,
+        names: seatNames(lobby.seats),
+        settings: { difficulty: settings.difficulty, partnerDifficulty: settings.partnerDifficulty, coach: false, realMatch: true },
+      },
+      redact(g, 0),
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [g, active, lobby.started]);
   const game: GameApi | null = view
     ? {
         g: view,
@@ -334,6 +362,7 @@ export function useHost(settings: Settings, active: boolean) {
         canUndo: false,
         askExpert: () => Promise.reject(new Error('Not available online')),
         askCompare: () => Promise.reject(new Error('Not available online')),
+        noteAid: () => {},
         mistakes: [],
         coachCard: null,
         dismissCoach: noop,
@@ -418,8 +447,34 @@ export function useClient(code: string | null, active: boolean) {
     send({ t: 'hello', clientId: id, name: n });
   };
   const sit = (seat: number) => send({ t: 'sit', seat });
+  const clientTimer = useRef(decisionTimer());
+  useEffect(() => {
+    if (!active || !g || !lobby?.started) return;
+    clientTimer.current(g);
+    recordState(
+      {
+        matchId: `${g.id}-guest-${code}`,
+        mode: 'online-guest',
+        seat: 0,
+        names,
+        settings: { difficulty: 'online', partnerDifficulty: 'online', coach: false, realMatch: true },
+      },
+      g,
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [g, active, lobby?.started]);
   const act = (a: NetAction) => {
     setError(null);
+    if (g)
+      recordDecision(`${g.id}-guest-${code}`, g.match.handNumber, {
+        logIndex: g.round.log.length,
+        phase: g.round.phase as 'play' | 'tribute' | 'return',
+        cards: a.kind === 'play' ? (a.action.type === 'play' ? a.action.cardIds : null) : [a.cardId],
+        type: a.kind === 'play' && a.action.type === 'play' ? a.action.comboType : undefined,
+        key: a.kind === 'play' && a.action.type === 'play' ? a.action.key : undefined,
+        ms: Date.now() - clientTimer.current(g),
+        aids: { hints: 0, expert: false, compare: [] },
+      });
     send({ t: 'act', act: a });
   };
 
@@ -440,6 +495,7 @@ export function useClient(code: string | null, active: boolean) {
           canUndo: false,
           askExpert: () => Promise.reject(new Error('Not available online')),
         askCompare: () => Promise.reject(new Error('Not available online')),
+        noteAid: () => {},
           mistakes: [],
           coachCard: null,
           dismissCoach: noop,

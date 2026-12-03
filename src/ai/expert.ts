@@ -3,7 +3,7 @@
 // It only ever sees a PlayerView.
 
 import { Card, Rng, cardPower, isWild, shuffle } from '../engine/cards';
-import { Combo, bombStrength, isBomb } from '../engine/combos';
+import { Combo, analyze, bombStrength, isBomb } from '../engine/combos';
 import { legalPlays } from '../engine/generate';
 import { Action, playAction } from '../engine/round';
 import { partnerOf, teamOf } from '../engine/rules';
@@ -51,6 +51,46 @@ function keyNorm(c: Combo): number {
   return Math.min(1, (c.key - 2) / 15);
 }
 
+/**
+ * Choose WHICH physical cards to use for a combo: among same-rank copies (e.g. K♠ vs K♦), take the
+ * ones that keep the rest of the hand intact (not the K♠ that belongs to a straight flush).
+ */
+export function refineCards(c: Combo, hand: readonly Card[], level: number, plan: Plan): Combo {
+  if (c.wilds.length || c.type === 'straightFlush' || c.type === 'jokerBomb') return c;
+  if (plan.groups.some((g) => g.cards.length === c.cards.length && g.cards.every((x) => c.cards.some((y) => y.id === x.id)))) return c;
+  const pools = new Map<number, Card[]>();
+  for (const x of hand) if (!isWild(x, level)) pools.set(x.rank, [...(pools.get(x.rank) ?? []), x]);
+  const need = new Map<number, number>();
+  for (const x of c.cards) need.set(x.rank, (need.get(x.rank) ?? 0) + 1);
+  // Cards in a planned straight flush or bomb are "protected": avoid them if another copy exists.
+  const protectedIds = new Set(plan.groups.filter((g) => isBomb(g)).flatMap((g) => g.cards.map((x) => x.id)));
+  const choose = <T,>(arr: T[], k: number): T[][] =>
+    k === 0 ? [[]] : arr.length < k ? [] : [...choose(arr.slice(1), k - 1).map((r) => [arr[0], ...r]), ...choose(arr.slice(1), k)];
+  let options: Card[][] = [[]];
+  for (const [r, n] of need) {
+    const pool = (pools.get(r) ?? []).slice().sort((a, b) => Number(protectedIds.has(a.id)) - Number(protectedIds.has(b.id)));
+    const subs = choose(pool, n).slice(0, 6);
+    if (!subs.length) return c;
+    options = options.flatMap((o) => subs.map((sub) => [...o, ...sub])).slice(0, 12);
+  }
+  if (options.length <= 1) return c;
+  let best = c;
+  let bestScore = Infinity;
+  for (const cards of options) {
+    const reading = analyze(cards, level).find((x) => x.type === c.type && x.key === c.key);
+    if (!reading) continue;
+    const ids = new Set(cards.map((x) => x.id));
+    const after = hand.filter((x) => !ids.has(x.id));
+    const p = planHand(after, level);
+    const score = p.score * 10 - p.bombs * 3 + cards.filter((x) => protectedIds.has(x.id)).length;
+    if (score < bestScore) {
+      bestScore = score;
+      best = reading;
+    }
+  }
+  return best;
+}
+
 /** Pick a manageable candidate set from all legal plays. */
 function candidates(legal: Combo[], plan: Plan, handSize: number): Combo[] {
   const out: Combo[] = [];
@@ -94,7 +134,8 @@ export interface Ctx {
 }
 
 /** Heuristic ranking of moves (higher = better), with a one-line reason each. */
-export function rankMoves(v: PlayerView, diff: Difficulty, k = know(v), extra?: Combo): Move[] {
+/** refine=false skips choosing exact suits (for fast play-outs, where it doesn't change results). */
+export function rankMoves(v: PlayerView, diff: Difficulty, k = know(v), extra?: Combo, refine = true): Move[] {
   const level = v.level;
   const seat = v.seat;
   const hand = v.hand;
@@ -135,7 +176,16 @@ export function rankMoves(v: PlayerView, diff: Difficulty, k = know(v), extra?: 
   const attacker = plan.score <= partnerPlays;
 
   const moves: Move[] = [];
-  const cands = candidates(legal, plan, hand.length);
+  // Same move, best physical cards (keeps straight flushes / bombs intact); drop duplicates.
+  const seenC = new Set<string>();
+  const cands = candidates(legal, plan, hand.length)
+    .map((c) => (refine ? refineCards(c, hand, level, plan) : c))
+    .filter((c) => {
+      const id = c.cards.map((x) => x.id).sort((a, b) => a - b).join(',') + c.type;
+      if (seenC.has(id)) return false;
+      seenC.add(id);
+      return true;
+    });
   if (extra && !cands.some((c) => c.cards.map((x) => x.id).sort().join() === extra.cards.map((x) => x.id).sort().join())) cands.push(extra);
 
   for (const c of cands) {
@@ -289,7 +339,17 @@ export function rankMoves(v: PlayerView, diff: Difficulty, k = know(v), extra?: 
           if (isBomb(top!.combo) && tc > 8) bc += 2; // avoid bomb wars
           if (partnerIn && counts[partner] <= 5) bc -= 1;
           s -= bc;
-        } else if (s > 8.5) reason = tc <= 6 ? `Stop the opponent (${tc} cards)` : 'Win the trick cheaply';
+        } else if (s > 8.5) {
+          // Honest wording: only "win the trick" when nothing left can beat it.
+          reason =
+            tc <= 6
+              ? `Stop the opponent (${tc} cards)`
+              : boss
+                ? 'Win the trick: nothing still out can beat it except a bomb'
+                : struct === 0 && hc < 1
+                  ? 'Shed a loose card from your plan over it (higher cards are still out, so it may be beaten)'
+                  : 'Play over it to contest the lead (it can still be beaten)';
+        }
       }
     }
     moves.push({ combo: c, score: s, reason });

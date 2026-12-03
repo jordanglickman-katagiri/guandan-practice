@@ -1,8 +1,60 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { JOURNAL_MATCHES, clearJournal, journalStats, shareJournal } from './journal';
 import { EMPTY_STATS, loadStats, saveStats } from './stats';
 import { useTx } from './i18n';
 
 const pct = (a: number, b: number) => (b ? `${Math.round((a / b) * 100)}%` : '–');
+
+function JournalSection() {
+  const tx = useTx();
+  const [st, setSt] = useState<{ hands: number; matches: number; decisions: number } | null>(null);
+  const [msg, setMsg] = useState<string | null>(null);
+  const [confirm, setConfirm] = useState(false);
+  const refresh = () => journalStats().then(setSt).catch(() => setSt({ hands: 0, matches: 0, decisions: 0 }));
+  useEffect(() => {
+    refresh();
+  }, []);
+  return (
+    <div className="journal">
+      <div className="stat-sub">{tx('Move journal 对局记录')}</div>
+      <p className="journal-text">
+        {st
+          ? tx(`${st.hands} hands from ${st.matches} match${st.matches === 1 ? '' : 'es'} saved, with ${st.decisions} of your decisions (the last ${JOURNAL_MATCHES} matches are kept).`)
+          : tx('Loading…')}
+      </p>
+      <p className="journal-note">
+        {tx('Every move, what you could see at the time, how long you took, the aids you used and the expert’s view. Export it and attach the file in your chat with Claude.')}
+      </p>
+      <div className="journal-btns">
+        <button
+          className="pill blue small"
+          disabled={!st?.hands}
+          onClick={async () => {
+            setMsg(tx('Preparing…'));
+            const r = await shareJournal();
+            setMsg(r === 'shared' ? tx('Shared.') : r === 'downloaded' ? tx('Saved to your downloads (Files app on iPhone).') : null);
+          }}
+        >
+          {tx('Export journal')}
+        </button>
+        <button
+          className="pill small"
+          disabled={!st?.hands}
+          onClick={async () => {
+            if (!confirm) return setConfirm(true);
+            await clearJournal();
+            setConfirm(false);
+            setMsg(tx('Journal cleared.'));
+            refresh();
+          }}
+        >
+          {confirm ? tx('Tap again to delete it') : tx('Clear journal')}
+        </button>
+      </div>
+      {msg && <p className="journal-note">{msg}</p>}
+    </div>
+  );
+}
 
 export function StatsPanel({ onBack }: { onBack: () => void }) {
   const [s, setS] = useState(loadStats);
@@ -47,6 +99,7 @@ export function StatsPanel({ onBack }: { onBack: () => void }) {
       ) : (
         <div className="hist-empty">Play some hands with coach mode on to see your trend.</div>
       )}
+      <JournalSection />
       <button
         className="menu-item"
         onClick={() => {

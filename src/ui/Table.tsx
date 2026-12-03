@@ -374,6 +374,7 @@ export function Table({
       setError('Select a legal play first (or nothing, to compare passing)');
       return;
     }
+    game.noteAid('compare', mine);
     setNotice('Comparing your idea with the expert…');
     const at = r.log.length;
     const view = makeView(r, g.match, g.rules, HUMAN);
@@ -396,6 +397,7 @@ export function Table({
       .catch(() => setNotice(null));
   };
   const doExpert = () => {
+    game.noteAid('expert');
     setNotice('Expert is thinking…');
     const at = r.log.length;
     game
@@ -434,6 +436,7 @@ export function Table({
   }, []);
 
   const doHint = () => {
+    game.noteAid('hint');
     if (!legal.length) {
       setError('No cards can beat this — tap Pass');
       return;

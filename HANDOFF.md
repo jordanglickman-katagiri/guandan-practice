@@ -51,6 +51,14 @@ All 5 milestones from the build spec are complete, plus **Learner Mode** (user r
 - Phone layout: classic corners in played rows, partner pile placed by measured seat width, cards sized so the
   tallest hand column stays readable.
 
+## Round 6 (journal + fixes)
+- Move journal (src/ui/journal.ts, IndexedDB, last 10 matches): every hand (deal, tribute, log) + my decisions
+  (move, think time, aids used, expert suggestion, coach flags). Online: my seat only until hand end.
+  Export via Stats → Move journal (share sheet / download). Validate an export: `npx tsx scripts/check-journal.ts file.json`
+  (replays every hand through the engine).
+- Expert picks the right physical cards (refineCards: e.g. loose K♦ rather than the K♠ in a straight flush).
+- Honest wording: "win the trick" only when nothing still out can beat the play; explanations list what can.
+
 ## How to resume in a new session
 1. Unzip the latest backup (or clone from GitHub once pushed).
 2. `npm install`, then `npm test` and `npm run dev`.

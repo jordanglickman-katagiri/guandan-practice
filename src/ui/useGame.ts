@@ -14,6 +14,8 @@ import { describeCombo } from '../ai/describe';
 import { Explanation, explain } from '../ai/explain';
 import { BotAnswer } from '../ai/client';
 import { loadStats, recordHand, saveStats } from './stats';
+import { JDecision, JournalContext, attachCoach, recordDecision, recordState, truncateDecisions } from './journal';
+import { PLAYERS } from './Avatar';
 import { askBot } from '../ai/client';
 import { Settings } from './settings';
 
@@ -199,10 +201,49 @@ export function useGame(settings: Settings, paused = false) {
 
   // Start thinking about the expert's move as soon as it's my turn (used by coach + suggestion).
   const humanTurn = g.round.phase === 'play' && g.round.turn === HUMAN && !g.result;
+
+  // ---- Move journal (last 10 matches, on this device) ----
+  const journalCtx = useCallback(
+    (st: GameState): JournalContext => ({
+      matchId: st.id ?? 'unknown',
+      mode: 'solo',
+      seat: HUMAN,
+      names: PLAYERS.map((p) => p.name),
+      settings: {
+        difficulty: settingsRef.current.difficulty,
+        partnerDifficulty: settingsRef.current.partnerDifficulty,
+        coach: settingsRef.current.coach,
+        realMatch: settingsRef.current.realMatch,
+      },
+    }),
+    [],
+  );
+  useEffect(() => {
+    if (!paused) recordState(journalCtx(g), g);
+  }, [g, paused, journalCtx]);
+  // When does my decision start, and which aids did I use for it?
+  const myDecisionKey = `${g.match.handNumber}:${g.round.phase}:${g.round.log.length}:${
+    g.round.phase === 'play' ? g.round.turn : g.round.tribute?.transfers.length ?? 0
+  }`;
+  const decisionStart = useRef(Date.now());
+  const aids = useRef<JDecision['aids']>({ hints: 0, expert: false, compare: [] });
+  const expertResolved = useRef<{ round: RoundState; ans: BotAnswer } | null>(null);
+  useEffect(() => {
+    decisionStart.current = Date.now();
+    aids.current = { hints: 0, expert: false, compare: [] };
+  }, [myDecisionKey]);
+  const noteAid = useCallback((kind: 'hint' | 'expert' | 'compare', move?: Combo | null) => {
+    if (kind === 'hint') aids.current.hints++;
+    else if (kind === 'expert') aids.current.expert = true;
+    else aids.current.compare.push(move ? move.cards.map((c) => c.id) : null);
+  }, []);
   useEffect(() => {
     if (!humanTurn || paused) return;
     const view = makeView(g.round, g.match, g.rules, HUMAN);
-    expertRef.current = { round: g.round, promise: askBot(view, 'expert', Math.floor(rngRef.current() * 2 ** 31), 500) };
+    const round = g.round;
+    const promise = askBot(view, 'expert', Math.floor(rngRef.current() * 2 ** 31), 500);
+    expertRef.current = { round, promise };
+    promise.then((ans) => (expertResolved.current = { round, ans })).catch(() => {});
   }, [humanTurn, paused, g.round, g.match, g.rules]);
 
   const expertFor = useCallback((st: GameState) => {
@@ -256,6 +297,12 @@ export function useGame(settings: Settings, paused = false) {
           top: prev.round.lastPlay,
         };
         setMistakes((ms) => [...ms, m]);
+        attachCoach(prev.id ?? 'unknown', prev.match.handNumber, prev.round.log.length, {
+          expert: m.expert,
+          reason: m.reason,
+          diff: Math.round(m.diff * 100) / 100,
+          unit: m.unit,
+        });
         if (settingsRef.current.coach) setCoachCard(m);
       });
     },
@@ -282,6 +329,19 @@ export function useGame(settings: Settings, paused = false) {
         return;
       }
       setError(null);
+      // Journal: my decision, with the situation it was made in (the hand record holds the rest).
+      const phase = prev.round.phase as JDecision['phase'];
+      const ex = expertResolved.current?.round === prev.round ? expertResolved.current.ans : null;
+      recordDecision(prev.id ?? 'unknown', prev.match.handNumber, {
+        logIndex: prev.round.log.length,
+        phase,
+        cards: phase === 'play' ? (combo ? combo.cards.map((c) => c.id) : null) : [journalCard.current ?? -1],
+        type: combo?.type,
+        key: combo?.key,
+        ms: Date.now() - decisionStart.current,
+        aids: { ...aids.current, compare: [...aids.current.compare] },
+        expert: ex ? { cards: ex.combo ? ex.combo.cards.map((c) => c.id) : null, type: ex.combo?.type, reason: ex.reason, searched: ex.searched } : undefined,
+      });
       undoStack.current.push({ g: prev, mistakes: mistakes.length });
       setUndoCount(undoStack.current.length);
       setCoachCard(null);
@@ -293,13 +353,15 @@ export function useGame(settings: Settings, paused = false) {
 
   const play = useCallback((c: Combo) => act((p) => applyAction(p.round, HUMAN, playAction(c)), c), [act]);
   const pass = useCallback(() => act((p) => applyAction(p.round, HUMAN, { type: 'pass' }), null), [act]);
-  const tribute = useCallback((id: number) => act((p) => giveTribute(p.round, HUMAN, id)), [act]);
-  const giveBack = useCallback((id: number) => act((p) => giveReturn(p.round, HUMAN, id)), [act]);
+  const journalCard = useRef<number | null>(null);
+  const tribute = useCallback((id: number) => ((journalCard.current = id), act((p) => giveTribute(p.round, HUMAN, id))), [act]);
+  const giveBack = useCallback((id: number) => ((journalCard.current = id), act((p) => giveReturn(p.round, HUMAN, id))), [act]);
 
   const undo = useCallback(() => {
     const e = undoStack.current.pop();
     setUndoCount(undoStack.current.length);
     if (!e) return;
+    truncateDecisions(e.g.id ?? 'unknown', e.g.match.handNumber, e.g.round.log.length, e.g.round.phase);
     setG(e.g);
     setMistakes((m) => m.slice(0, e.mistakes));
     setCoachCard(null);
@@ -349,7 +411,7 @@ export function useGame(settings: Settings, paused = false) {
 
   return {
     g, error, setError, play, pass, tribute, giveBack, nextHand, newGame, hold,
-    undo, canUndo: practice && undoCount > 0, askExpert, askCompare, mistakes, coachCard, dismissCoach: () => setCoachCard(null),
+    undo, canUndo: practice && undoCount > 0, askExpert, askCompare, noteAid, mistakes, coachCard, dismissCoach: () => setCoachCard(null),
     spectator: false as boolean,
   };
 }

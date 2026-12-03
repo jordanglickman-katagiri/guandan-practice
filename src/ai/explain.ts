@@ -61,6 +61,10 @@ export function explain(d: Decision, hand: readonly Card[], level: number): Expl
     points.push(`Passing keeps all ${hand.length} cards${plan.bombs ? `, including your ${plan.bombs === 1 ? 'bomb' : `${plan.bombs} bombs`}` : ''}.`);
   }
 
+  // What could still beat it (from every card played so far).
+  const outFact = d.facts.find((f) => f.startsWith('Cards still out that could beat') || f.startsWith('Nothing still out can beat'));
+  if (outFact) points.push(outFact);
+
   // The look-ahead (Monte Carlo) result, if it ran.
   const chosen = d.alternatives.find((a) => sameMove(a.combo, c));
   if (d.searched && chosen?.value !== undefined) {

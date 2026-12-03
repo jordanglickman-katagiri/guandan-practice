@@ -73,7 +73,7 @@ function project(r: RoundState, rules: Rules, ctx: MatchCtx, seed: number, runs:
     let guard = 0;
     while (s.phase === 'play' && guard++ < 400) {
       const seat = s.turn;
-      const moves = rankMoves(makeView(s, match, rules, seat), 'strong');
+      const moves = rankMoves(makeView(s, match, rules, seat), 'strong', undefined, undefined, false);
       const m = moves.length > 1 && moves[0].score - moves[1].score < 0.8 && crn(i, s.log.length, seed) < 0.35 ? moves[1] : moves[0];
       s = applyAction(s, seat, m.combo ? playAction(m.combo) : { type: 'pass' });
     }
