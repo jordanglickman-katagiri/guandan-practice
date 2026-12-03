@@ -207,7 +207,7 @@ export function rankMoves(v: PlayerView, diff: Difficulty, k = know(v), extra?: 
     const struct = Math.max(0, 1 - progress);
     const boss = smart && !isBomb(c) && isBoss(c, k, level);
     // Strong cards cost less to spend when you hold spare controls, or when the play can't be beaten.
-    const hc = highCost(c, level, phase * spendMult * (boss ? 0.7 : 1) * (style === 'patient' ? 1.15 : style === 'aggressive' ? 0.9 : 1));
+    const hc = highCost(c, level, phase * spendMult * (boss ? 0.7 : 1) * (style === 'patient' ? 1.06 : style === 'aggressive' ? 0.9 : 1));
     let s = 10 - 3 * struct - hc;
     let reason = struct > 0.5 ? 'Breaks up your hand structure' : 'Fits your hand plan';
     const bomb = isBomb(c);
@@ -331,7 +331,7 @@ export function rankMoves(v: PlayerView, diff: Difficulty, k = know(v), extra?: 
         if (oppOutFirst) urgency += 1.5; // stop the double win
         if (smart && pa.plays - pa.bombs <= 2) urgency += 1;
         if (style === 'aggressive') urgency += 0.6;
-        else if (style === 'patient' && minOpp >= 10) urgency -= 0.5;
+        else if (style === 'patient' && minOpp >= 16) urgency -= 0.3;
         else if (style === 'defender' && tc <= 10) urgency += 0.8;
         s += urgency;
         if (bomb) {
@@ -352,7 +352,7 @@ export function rankMoves(v: PlayerView, diff: Difficulty, k = know(v), extra?: 
           if (isBomb(top!.combo) && tc > 8) bc += 2; // avoid bomb wars
           if (partnerIn && counts[partner] <= 5) bc -= 1;
           if (style === 'aggressive') bc -= 0.8;
-          else if (style === 'patient' && tc > 6) bc += 0.8;
+          else if (style === 'patient' && tc > 12) bc += 0.5;
           else if (style === 'defender' && tc <= 10) bc -= 0.6;
           s -= bc;
         } else if (s > 8.5) {
